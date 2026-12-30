@@ -20,21 +20,26 @@ async function loadMandaiRequests(){
  const area=document.getElementById("mandaiRequestsArea");
  const message=document.getElementById("mandaiMessage");
  if(!area||!message)return;
- message.className="muted";message.textContent="A carregar pedidos...";area.innerHTML="";
+ message.className="muted";message.textContent="A verificar sessão e pedidos MANDAÍ...";area.innerHTML="";
  try{
-  const requestPromise=db.from("mandai_requests").select("*").order("created_at",{ascending:false}).limit(200);
-  const timeoutPromise=new Promise((_,reject)=>setTimeout(()=>reject(new Error("A consulta demorou demasiado. Verifique a ligação e as permissões do Supabase.")),15000));
-  const requestsResult=await Promise.race([requestPromise,timeoutPromise]);
-  if(requestsResult.error)throw requestsResult.error;
-  const requests=requestsResult.data||[];
-  if(!requests.length){message.textContent="Ainda não existem pedidos MANDAÍ.";return;}
-  message.textContent="Foram encontrados "+requests.length+" pedido(s). A carregar estafetas...";
+  const {data:authData,error:authError}=await db.auth.getUser();
+  if(authError)throw new Error("Falha ao verificar a sessão: "+authError.message);
+  const sessionUser=authData?.user||null;
+  const userLabel=sessionUser?(sessionUser.email||sessionUser.id):"sem utilizador autenticado";
+  if(!sessionUser)throw new Error("Não existe uma sessão autenticada no navegador. Saia e entre novamente no painel CEO.");
+  const {data:requests,error:requestsError}=await db.from("mandai_requests").select("*").order("created_at",{ascending:false}).limit(200);
+  if(requestsError)throw new Error("Consulta MANDAÍ: "+requestsError.message);
+  const rows=requests||[];
+  if(!rows.length){
+   message.textContent="A consulta foi concluída, mas devolveu 0 pedidos. Sessão: "+userLabel+". Utilizador: "+sessionUser.id+". Projeto: ccjarymdrdqltbywungl.";
+   return;
+  }
+  message.textContent="Foram encontrados "+rows.length+" pedido(s). Sessão: "+userLabel+".";
   const driverResult=await db.from("drivers").select("id,full_name,phone,status").eq("status","approved").order("full_name");
   const drivers=driverResult.error?[]:(driverResult.data||[]);
   if(driverResult.error)message.textContent="Pedidos carregados. Não foi possível carregar estafetas: "+driverResult.error.message;
-  else message.textContent="Foram encontrados "+requests.length+" pedido(s).";
   const driverOptions='<option value="">Selecionar estafeta</option>'+drivers.map(d=>'<option value="'+escapeHTML(d.id)+'">'+escapeHTML(d.full_name||"Estafeta")+' — '+escapeHTML(d.phone||"Sem telefone")+'</option>').join("");
-  area.innerHTML=requests.map(r=>{
+  area.innerHTML=rows.map(r=>{
    const date=r.created_at?new Date(r.created_at).toLocaleString("pt-PT"):"—";
    const statuses=Object.keys(mandaiStatusLabels).map(st=>'<option value="'+st+'"'+(r.status===st?" selected":"")+'>'+mandaiStatusLabels[st]+'</option>').join("");
    return '<article class="panel" style="margin:14px 0;border:1px solid #e4eaf2">'+
@@ -52,7 +57,7 @@ async function loadMandaiRequests(){
     '<button class="small-button" style="margin-top:8px" onclick="saveMandaiRequest(\''+escapeHTML(r.id)+'\')">Guardar atribuição</button>'+
     '</article>';
   }).join("");
-  requests.forEach(r=>{const select=document.getElementById("mandai-driver-"+r.id);if(select)select.value=r.assigned_driver_id||"";});
+  rows.forEach(r=>{const select=document.getElementById("mandai-driver-"+r.id);if(select)select.value=r.assigned_driver_id||"";});
  }catch(error){message.className="error";message.textContent="Erro ao carregar pedidos MANDAÍ: "+error.message;}
 }
 async function saveMandaiRequest(id){

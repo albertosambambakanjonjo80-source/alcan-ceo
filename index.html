@@ -318,8 +318,20 @@ async function showPage(page){
   <h1>${escapeHTML(config[0])}</h1>
   <div class="top-actions">
    <button onclick="showPage('${page}')">Atualizar lista</button>
+   ${page === "merchants" ? '<button onclick="toggleMerchantForm()">+ Registar comerciante</button>' : ''}
   </div>
   <div class="panel">
+   <form id="merchantCreateForm" style="display:none;max-width:650px;margin-bottom:22px" onsubmit="createMerchant(event)">
+    <h3>Registar novo comerciante</h3>
+    <input id="merchantName" type="text" placeholder="Nome do negócio" maxlength="120" required>
+    <input id="merchantPhone" type="tel" placeholder="Telefone" maxlength="40" required>
+    <input id="merchantAddress" type="text" placeholder="Endereço" maxlength="250" required>
+    <textarea id="merchantDescription" placeholder="Descrição do negócio" maxlength="1000" rows="3" style="width:100%;padding:13px;margin:9px 0;border:1px solid #d8deea;border-radius:8px;font:inherit"></textarea>
+    <div class="top-actions">
+     <button id="saveMerchantButton" type="submit">Guardar comerciante</button>
+     <button type="button" style="background:#68758a" onclick="toggleMerchantForm(false)">Cancelar</button>
+    </div>
+   </form>
    <p id="tableMessage">A carregar registos...</p>
    <div id="tableArea"></div>
   </div>`;
@@ -363,6 +375,53 @@ async function loadTable(table){
  } catch(error) {
   message.className = "error";
   message.textContent = "Erro inesperado: " + error.message;
+ }
+}
+
+/* REGISTAR COMERCIANTE */
+function toggleMerchantForm(forceOpen){
+ const form = document.getElementById("merchantCreateForm");
+ if(!form) return;
+ const open = typeof forceOpen === "boolean" ? forceOpen : form.style.display === "none";
+ form.style.display = open ? "block" : "none";
+ if(open) document.getElementById("merchantName")?.focus();
+}
+
+async function createMerchant(event){
+ event.preventDefault();
+ if(!currentUser){
+  alert("A sessão expirou. Inicie sessão novamente.");
+  return;
+ }
+ const button = document.getElementById("saveMerchantButton");
+ const message = document.getElementById("tableMessage");
+ const record = {
+  business_name: document.getElementById("merchantName").value.trim(),
+  phone: document.getElementById("merchantPhone").value.trim(),
+  address: document.getElementById("merchantAddress").value.trim(),
+  description: document.getElementById("merchantDescription").value.trim(),
+  status: "pending"
+ };
+ if(!record.business_name || !record.phone || !record.address){
+  alert("Preencha o nome do negócio, telefone e endereço.");
+  return;
+ }
+ button.disabled = true;
+ button.textContent = "A guardar...";
+ try {
+  const {error} = await db.from("merchants").insert(record);
+  if(error) throw error;
+  document.getElementById("merchantCreateForm").reset();
+  toggleMerchantForm(false);
+  message.className = "muted";
+  message.textContent = "Comerciante registado com sucesso. Estado inicial: Pendente.";
+  await loadMerchants();
+ } catch(error) {
+  message.className = "error";
+  message.textContent = "Não foi possível registar o comerciante: " + error.message;
+ } finally {
+  button.disabled = false;
+  button.textContent = "Guardar comerciante";
  }
 }
 

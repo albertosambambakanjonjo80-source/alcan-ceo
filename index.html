@@ -311,6 +311,21 @@ async function showPage(page){
   return;
  }
 
+ if(page === "orders"){
+  content.innerHTML = `
+   <h1>Gestão de encomendas</h1>
+   <p class="muted">Acompanhe clientes, lojas, valores e o estado de cada encomenda.</p>
+   <div class="top-actions">
+    <button onclick="loadOrders()">Atualizar encomendas</button>
+   </div>
+   <div class="panel">
+    <p id="ordersMessage" class="muted">A carregar encomendas...</p>
+    <div id="ordersTableArea"></div>
+   </div>`;
+  await loadOrders();
+  return;
+ }
+
  if(page === "products"){
   content.innerHTML = `
    <h1>Produtos</h1>
@@ -405,6 +420,85 @@ async function showPage(page){
   </div>`;
 
  await loadTable(config[1]);
+}
+
+/* GESTÃO DE ENCOMENDAS */
+const orderStatusLabels = {
+ pending:"Pendente",
+ confirmed:"Confirmada",
+ preparing:"Em preparação",
+ shipped:"Enviada",
+ delivered:"Entregue",
+ completed:"Entregue",
+ cancelled:"Cancelada"
+};
+
+async function loadOrders(){
+ const area = document.getElementById("ordersTableArea");
+ const message = document.getElementById("ordersMessage");
+ if(!area || !message) return;
+ message.className = "muted";
+ message.textContent = "A carregar encomendas...";
+ area.innerHTML = "";
+ try {
+  const [ordersResult,storesResult,profilesResult] = await Promise.all([
+   db.from("orders").select("id,customer_id,store_id,total_amount,currency,status,delivery_address,created_at").order("created_at",{ascending:false}).limit(200),
+   db.from("stores").select("id,name"),
+   db.from("profiles").select("id,full_name,phone")
+  ]);
+  if(ordersResult.error) throw ordersResult.error;
+  if(storesResult.error) throw storesResult.error;
+  if(profilesResult.error) throw profilesResult.error;
+  const orders = ordersResult.data || [];
+  const storeNames = Object.fromEntries((storesResult.data || []).map(s => [s.id,s.name]));
+  const customers = Object.fromEntries((profilesResult.data || []).map(p => [p.id,p]));
+  if(!orders.length){
+   message.textContent = "Ainda não existem encomendas registadas.";
+   return;
+  }
+  message.textContent = "Foram encontradas " + orders.length + " encomenda(s).";
+  let html = '<div style="overflow-x:auto"><table><thead><tr><th>Encomenda</th><th>Cliente</th><th>Loja</th><th>Valor</th><th>Morada de entrega</th><th>Data</th><th>Estado / Alterar</th></tr></thead><tbody>';
+  orders.forEach(order => {
+   const customer = customers[order.customer_id] || {};
+   const customerName = customer.full_name || (order.customer_id ? "Cliente " + String(order.customer_id).slice(0,8) : "Não identificado");
+   const currentStatus = order.status || "pending";
+   const date = order.created_at ? new Date(order.created_at).toLocaleString("pt-PT") : "—";
+   const options = ["pending","confirmed","preparing","shipped","delivered","cancelled"].map(status =>
+    '<option value="' + status + '"' + (currentStatus === status || (currentStatus === "completed" && status === "delivered") ? " selected" : "") + '>' + orderStatusLabels[status] + '</option>'
+   ).join("");
+   html += '<tr><td><strong>#' + escapeHTML(String(order.id).slice(0,8).toUpperCase()) + '</strong></td><td>' + escapeHTML(customerName) + '<br><small>' + escapeHTML(customer.phone || "Sem telefone") + '</small></td><td>' + escapeHTML(storeNames[order.store_id] || "Loja não identificada") + '</td><td><strong>' + escapeHTML(Number(order.total_amount || 0).toLocaleString("pt-PT")) + ' ' + escapeHTML(order.currency || "Kz") + '</strong></td><td>' + escapeHTML(order.delivery_address || "Não indicada") + '</td><td>' + escapeHTML(date) + '</td><td><select aria-label="Estado da encomenda" style="min-width:145px;padding:9px;border:1px solid #d8deea;border-radius:8px" onchange="updateOrderStatus(\'' + escapeHTML(order.id) + '\',this.value)">' + options + '</select></td></tr>';
+  });
+  html += "</tbody></table></div>";
+  area.innerHTML = html;
+ } catch(error) {
+  message.className = "error";
+  message.textContent = "Erro ao carregar encomendas: " + error.message;
+ }
+}
+
+async function updateOrderStatus(id,newStatus){
+ if(!currentUser){
+  alert("A sessão expirou. Inicie sessão novamente.");
+  return;
+ }
+ const message = document.getElementById("ordersMessage");
+ const label = orderStatusLabels[newStatus];
+ if(!label) return;
+ if(!confirm("Confirma alterar o estado da encomenda para '" + label + "'?")) {
+  await loadOrders();
+  return;
+ }
+ try {
+  const {error} = await db.from("orders").update({status:newStatus}).eq("id",id);
+  if(error) throw error;
+  message.className = "muted";
+  message.textContent = "Estado da encomenda atualizado para: " + label + ".";
+  await loadOrders();
+ } catch(error) {
+  message.className = "error";
+  message.textContent = "Não foi possível atualizar a encomenda: " + error.message;
+  await loadOrders();
+ }
 }
 
 /* GESTÃO DE PRODUTOS */

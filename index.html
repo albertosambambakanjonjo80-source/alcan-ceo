@@ -311,6 +311,37 @@ async function showPage(page){
   return;
  }
 
+ if(page === "stores"){
+  content.innerHTML = `
+   <h1>Lojas</h1>
+   <p class="muted">Registe e acompanhe as lojas associadas aos comerciantes da ALCAN EXPRESS.</p>
+   <div class="top-actions">
+    <button onclick="loadStores()">Atualizar lista</button>
+    <button onclick="toggleStoreForm()" style="background:#16834a">+ Registar loja</button>
+   </div>
+   <div class="panel">
+    <form id="storeCreateForm" style="display:none;max-width:650px;margin-bottom:22px" onsubmit="createStore(event)">
+     <h3>Registar nova loja</h3>
+     <label>Comerciante responsável</label>
+     <select id="storeMerchant" required style="width:100%;padding:13px;margin:9px 0;border:1px solid #d8deea;border-radius:8px;font:inherit">
+      <option value="">A carregar comerciantes...</option>
+     </select>
+     <input id="storeName" type="text" placeholder="Nome da loja" maxlength="120" required>
+     <input id="storePhone" type="tel" placeholder="Telefone da loja" maxlength="40">
+     <input id="storeAddress" type="text" placeholder="Endereço da loja" maxlength="250" required>
+     <textarea id="storeDescription" placeholder="Descrição da loja" maxlength="1000" rows="3" style="width:100%;padding:13px;margin:9px 0;border:1px solid #d8deea;border-radius:8px;font:inherit"></textarea>
+     <div class="top-actions">
+      <button id="saveStoreButton" type="submit">Guardar loja</button>
+      <button type="button" style="background:#68758a" onclick="toggleStoreForm(false)">Cancelar</button>
+     </div>
+    </form>
+    <p id="storeMessage">A carregar lojas...</p>
+    <div id="storeTableArea"></div>
+   </div>`;
+  await loadStores();
+  return;
+ }
+
  const config = pageConfig[page];
  if(!config) return;
 
@@ -337,6 +368,123 @@ async function showPage(page){
   </div>`;
 
  await loadTable(config[1]);
+}
+
+/* GESTÃO DE LOJAS */
+async function loadStores(){
+ const area = document.getElementById("storeTableArea");
+ const message = document.getElementById("storeMessage");
+ const merchantSelect = document.getElementById("storeMerchant");
+ if(!area || !message) return;
+ message.className = "muted";
+ message.textContent = "A carregar lojas...";
+ area.innerHTML = "";
+ try {
+  const [storesResult, merchantsResult] = await Promise.all([
+   db.from("stores").select("*").order("created_at",{ascending:false}).limit(100),
+   db.from("merchants").select("id,business_name").order("business_name")
+  ]);
+  if(storesResult.error) throw storesResult.error;
+  if(merchantsResult.error) throw merchantsResult.error;
+
+  if(merchantSelect){
+   const merchants = merchantsResult.data || [];
+   merchantSelect.innerHTML = '<option value="">Selecione o comerciante</option>' +
+    merchants.map(m => '<option value="' + escapeHTML(m.id) + '">' + escapeHTML(m.business_name) + '</option>').join("");
+   if(!merchants.length) merchantSelect.innerHTML = '<option value="">Registe primeiro um comerciante</option>';
+  }
+
+  const rows = storesResult.data || [];
+  if(!rows.length){
+   message.textContent = "Ainda não existem lojas registadas.";
+   return;
+  }
+  const merchantNames = Object.fromEntries((merchantsResult.data || []).map(m => [m.id,m.business_name]));
+  message.textContent = "Foram encontradas " + rows.length + " loja(s).";
+  let html = '<table><thead><tr><th>Loja</th><th>Comerciante</th><th>Telefone</th><th>Endereço</th><th>Estado</th><th>Ação</th></tr></thead><tbody>';
+  rows.forEach(s => {
+   const merchantId = s.merchant_id || s.merchant || "";
+   const name = s.name || s.store_name || s.business_name || "Loja sem nome";
+   const status = String(s.status || "active").toLowerCase();
+   const action = status === "active" || status === "approved"
+    ? '<button class="small-button" style="background:#9b3b36" onclick="changeStoreStatus(\'' + escapeHTML(s.id) + '\',\'inactive\')">Desativar</button>'
+    : '<button class="small-button" style="background:#16834a" onclick="changeStoreStatus(\'' + escapeHTML(s.id) + '\',\'active\')">Ativar</button>';
+   html += '<tr><td><strong>' + escapeHTML(name) + '</strong><br><small>' + escapeHTML(s.description || "") + '</small></td><td>' + escapeHTML(merchantNames[merchantId] || merchantId || "—") + '</td><td>' + escapeHTML(s.phone || "—") + '</td><td>' + escapeHTML(s.address || "—") + '</td><td>' + escapeHTML(status === "active" || status === "approved" ? "Ativa" : status === "inactive" ? "Inativa" : status) + '</td><td>' + action + '</td></tr>';
+  });
+  html += "</tbody></table>";
+  area.innerHTML = html;
+ } catch(error) {
+  message.className = "error";
+  message.textContent = "Erro ao carregar lojas: " + error.message;
+ }
+}
+
+function toggleStoreForm(forceOpen){
+ const form = document.getElementById("storeCreateForm");
+ if(!form) return;
+ const open = typeof forceOpen === "boolean" ? forceOpen : form.style.display === "none";
+ form.style.display = open ? "block" : "none";
+ if(open) document.getElementById("storeName")?.focus();
+}
+
+async function createStore(event){
+ event.preventDefault();
+ if(!currentUser){
+  alert("A sessão expirou. Inicie sessão novamente.");
+  return;
+ }
+ const button = document.getElementById("saveStoreButton");
+ const message = document.getElementById("storeMessage");
+ const record = {
+  merchant_id: document.getElementById("storeMerchant").value,
+  name: document.getElementById("storeName").value.trim(),
+  phone: document.getElementById("storePhone").value.trim(),
+  address: document.getElementById("storeAddress").value.trim(),
+  description: document.getElementById("storeDescription").value.trim(),
+  status: "active"
+ };
+ if(!record.merchant_id || !record.name || !record.address){
+  message.className = "error";
+  message.textContent = "Selecione o comerciante e preencha o nome e o endereço da loja.";
+  return;
+ }
+ button.disabled = true;
+ button.textContent = "A guardar...";
+ try {
+  const {error} = await db.from("stores").insert(record);
+  if(error) throw error;
+  document.getElementById("storeCreateForm").reset();
+  toggleStoreForm(false);
+  message.className = "muted";
+  message.textContent = "Loja registada com sucesso.";
+  await loadStores();
+ } catch(error) {
+  message.className = "error";
+  message.textContent = "Não foi possível registar a loja: " + error.message;
+ } finally {
+  button.disabled = false;
+  button.textContent = "Guardar loja";
+ }
+}
+
+async function changeStoreStatus(id,status){
+ if(!currentUser){
+  alert("A sessão expirou. Inicie sessão novamente.");
+  return;
+ }
+ const action = status === "active" ? "ativar" : "desativar";
+ if(!confirm("Confirma que pretende " + action + " esta loja?")) return;
+ const message = document.getElementById("storeMessage");
+ try {
+  const {error} = await db.from("stores").update({status}).eq("id",id);
+  if(error) throw error;
+  message.className = "muted";
+  message.textContent = "Estado da loja atualizado.";
+  await loadStores();
+ } catch(error) {
+  message.className = "error";
+  message.textContent = "Não foi possível atualizar o estado: " + error.message;
+ }
 }
 
 /* CONSULTAR TABELAS */

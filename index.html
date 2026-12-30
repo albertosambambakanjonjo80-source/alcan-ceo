@@ -37,7 +37,7 @@ async function loadMandaiRequests(){
    return '<article class="panel" style="margin:14px 0;border:1px solid #e4eaf2">'+
     '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><strong>Pedido #'+escapeHTML(String(r.id).slice(0,8).toUpperCase())+'</strong><small class="muted">'+escapeHTML(date)+'</small></div>'+
     '<p><strong>Cliente:</strong> '+escapeHTML(r.customer_name)+' · '+escapeHTML(r.customer_phone)+'</p>'+
-    '<p><strong>Tipo:</strong> '+escapeHTML(r.request_type==="products"?"Produtos":r.request_type==="documents"?"Documentos":"Produtos e documentos")+'</p>'+
+    '<p><strong>Tipo:</strong> '+escapeHTML(r.request_type==="products"?"Produtos":r.request_type==="documents"?"Documentos":r.request_type==="other"?"Outro":"Produtos e documentos")+'</p>'+
     '<p><strong>O que deve ser recolhido:</strong><br>'+escapeHTML(r.request_details)+'</p>'+
     '<p><strong>Locais de recolha:</strong><br>'+escapeHTML(r.pickup_locations)+'</p>'+
     '<p><strong>Destino:</strong><br>'+escapeHTML(r.delivery_address)+'</p>'+

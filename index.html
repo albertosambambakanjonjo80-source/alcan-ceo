@@ -522,6 +522,13 @@ async function showPage(page){
      <select id="deliveryOrderSelect" style="flex:1;min-width:240px;padding:12px;border:1px solid #d8deea;border-radius:8px"><option value="">A carregar encomendas...</option></select>
      <button onclick="createDeliveryFromOrder()">＋ Criar entrega</button>
     </div>
+    <div class="top-actions" style="align-items:center;flex-wrap:wrap;margin-top:12px">
+     <input id="deliverySearch" type="search" placeholder="Pesquisar cliente, referência ou morada..." oninput="filterDeliveries()" style="flex:1;min-width:220px">
+     <select id="deliveryStatusFilter" onchange="filterDeliveries()" style="min-width:170px;padding:11px;border:1px solid #d8deea;border-radius:8px">
+      <option value="">Todos os estados</option><option value="pending">Pendentes</option><option value="accepted">Aceites</option><option value="picked_up">Recolhidas</option><option value="delivered">Entregues</option><option value="cancelled">Canceladas</option>
+     </select>
+    </div>
+    <p id="deliveryFilterCount" class="muted"></p>
     <p id="deliveriesMessage" class="muted">A carregar entregas...</p>
     <div id="deliveriesTableArea"></div>
    </div>`;
@@ -1093,13 +1100,32 @@ async function loadDeliveries(){
     const driverOptions='<option value="">Por atribuir</option>'+drivers.map(dr=>'<option value="'+escapeHTML(dr.id)+'" '+(d.driver_id===dr.id?'selected':'')+'>'+escapeHTML(dr.full_name+(dr.phone?" — "+dr.phone:""))+'</option>').join("");
     const statusOptions=Object.keys(deliveryStatusLabels).map(s=>'<option value="'+s+'" '+(d.status===s?'selected':'')+'>'+deliveryStatusLabels[s]+'</option>').join("");
     const customer=order.customer_name||"Cliente";
-    return '<tr><td><strong>'+escapeHTML(String(d.id).slice(0,8).toUpperCase())+'</strong><br>'+escapeHTML(customer)+(order.customer_phone?'<br>'+escapeHTML(order.customer_phone):'')+'</td><td>'+escapeHTML(d.pickup_address||store.address||"—")+'</td><td>'+escapeHTML(d.delivery_address||order.delivery_address||"—")+'</td><td><select id="deliveryDriver_'+escapeHTML(d.id)+'" style="min-width:150px;padding:8px">'+driverOptions+'</select></td><td><input id="deliveryPrice_'+escapeHTML(d.id)+'" type="number" min="0" step="0.01" value="'+Number(d.price||0)+'" style="width:110px;padding:8px"></td><td><select id="deliveryStatus_'+escapeHTML(d.id)+'" style="min-width:145px;padding:8px">'+statusOptions+'</select></td><td><button class="small-button" onclick="saveDelivery(\''+escapeHTML(d.id)+'\')">Guardar</button></td></tr>';
+    return '<tr data-delivery-row><td><strong>'+escapeHTML(String(d.id).slice(0,8).toUpperCase())+'</strong><br>'+escapeHTML(customer)+(order.customer_phone?'<br>'+escapeHTML(order.customer_phone):'')+'</td><td>'+escapeHTML(d.pickup_address||store.address||"—")+'</td><td>'+escapeHTML(d.delivery_address||order.delivery_address||"—")+'</td><td><select id="deliveryDriver_'+escapeHTML(d.id)+'" style="min-width:150px;padding:8px">'+driverOptions+'</select></td><td><input id="deliveryPrice_'+escapeHTML(d.id)+'" type="number" min="0" step="0.01" value="'+Number(d.price||0)+'" style="width:110px;padding:8px"></td><td><select id="deliveryStatus_'+escapeHTML(d.id)+'" style="min-width:145px;padding:8px">'+statusOptions+'</select></td><td><button class="small-button" onclick="saveDelivery(\''+escapeHTML(d.id)+'\')">Guardar</button></td></tr>';
    }).join("")+'</tbody></table></div>';
+  filterDeliveries();
   if(!drivers.length)message.textContent+=" Atenção: ainda não há estafetas aprovados; aprove um condutor em Serviços > ALCAN MOTO para poder atribuí-lo.";
  }catch(error){
   message.className="error";
   message.textContent="Não foi possível carregar as entregas: "+error.message;
  }
+}
+
+function filterDeliveries(){
+ const area=document.getElementById("deliveriesTableArea");
+ if(!area)return;
+ const search=(document.getElementById("deliverySearch")?.value||"").trim().toLocaleLowerCase("pt-PT");
+ const status=document.getElementById("deliveryStatusFilter")?.value||"";
+ const rows=[...area.querySelectorAll("tbody tr[data-delivery-row]")];
+ let visible=0;
+ rows.forEach(row=>{
+  const textMatch=!search||row.textContent.toLocaleLowerCase("pt-PT").includes(search);
+  const statusSelect=row.querySelector("select[id^='deliveryStatus_']");
+  const statusMatch=!status||(statusSelect&&statusSelect.value===status);
+  row.hidden=!(textMatch&&statusMatch);
+  if(textMatch&&statusMatch)visible++;
+ });
+ const count=document.getElementById("deliveryFilterCount");
+ if(count)count.textContent=rows.length?"A mostrar "+visible+" de "+rows.length+" entrega(s).":"";
 }
 
 async function createDeliveryFromOrder(){

@@ -545,8 +545,8 @@ async function showPage(page){
   content.innerHTML = `
    <h1>MANDAÍ | Pedidos de recolha e entrega</h1>
    <p class="muted">Receba pedidos de clientes que precisam reunir compras de várias lojas, recolher documentos ou enviar vários volumes. A administração designa o estafeta e define a comissão.</p>
-   <div class="top-actions"><button type="button" id="mandaiRefreshButton" onclick="window.loadMandaiRequests()">Atualizar pedidos</button></div>
-   <div class="panel"><p id="mandaiMessage" class="muted">A carregar pedidos MANDAÍ...</p><div id="mandaiRequestsArea"></div></div>`;
+   <div class="top-actions"><button type="button" id="mandaiRefreshButton" onclick="var m=document.getElementById('mandaiMessage');if(m){m.className='muted';m.textContent='Botão acionado. A iniciar atualização...';}if(typeof window.loadMandaiRequests==='function'){window.loadMandaiRequests().catch(function(e){var x=document.getElementById('mandaiMessage');if(x){x.className='error';x.textContent='Falha ao iniciar atualização: '+(e&&e.message?e.message:String(e));}});}else if(m){m.className='error';m.textContent='A função de atualização MANDAÍ não foi carregada. Atualize a página.';}">Atualizar pedidos</button></div>
+   <div class="panel"><p id="mandaiMessage" class="muted">Painel MANDAÍ aberto. A preparar consulta...</p><div id="mandaiRequestsArea"></div></div>`;
   await loadMandaiRequests();
   return;
  }

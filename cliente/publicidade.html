@@ -88,9 +88,9 @@ async function loadMerchantArea(){
  await loadAdPrice();await loadMyAds();
 }
 async function loadAdPrice(){
- const {data,error}=await db.from("platform_settings").select("setting_value").eq("setting_name","advertisement_price_kz").maybeSingle();
+ const {data,error}=await db.rpc("get_advertisement_price");
  if(error){$("currentAdPrice").textContent="Indisponível";return;}
- advertisementPrice=Number(data?.setting_value?.amount??100);$("currentAdPrice").textContent=fmt(advertisementPrice);
+ advertisementPrice=Number(data??100);$("currentAdPrice").textContent=fmt(advertisementPrice);
 }
 async function loadMyAds(){
  const list=$("adsList");list.innerHTML='<p class="muted">A carregar publicidades...</p>';

@@ -581,6 +581,7 @@ async function showPage(page){
       <button type="button" style="background:#68758a" onclick="toggleProductForm(false)">Cancelar</button>
      </div>
     </form>
+    <div class="top-actions" style="align-items:center;flex-wrap:wrap;margin:12px 0"><input id="productSearch" type="search" placeholder="Pesquisar produto ou descrição..." oninput="filterProducts()" style="flex:1;min-width:220px"><select id="productStoreFilter" onchange="filterProducts()" style="min-width:170px;padding:11px;border:1px solid #d8deea;border-radius:8px"><option value="">Todas as lojas</option></select><select id="productStatusFilter" onchange="filterProducts()" style="min-width:150px;padding:11px;border:1px solid #d8deea;border-radius:8px"><option value="">Todos os estados</option><option value="active">Ativos</option><option value="inactive">Inativos</option></select></div>
     <p id="productMessage">A carregar produtos...</p>
     <div id="productEditArea"></div>
     <div id="productTableArea"></div>
@@ -1078,50 +1079,51 @@ async function saveDelivery(id){
 }
 
 /* GESTÃO DE PRODUTOS */
+let productCache = [];
+let productStoreNames = {};
 async function loadProducts(){
- const area = document.getElementById("productTableArea");
- const message = document.getElementById("productMessage");
- const storeSelect = document.getElementById("productStore");
- if(!area || !message) return;
- message.className = "muted";
- message.textContent = "A carregar produtos...";
- area.innerHTML = "";
- try {
-  const [productsResult,storesResult] = await Promise.all([
-   db.from("products").select("*").order("created_at",{ascending:false}).limit(100),
+ const area=document.getElementById("productTableArea"),message=document.getElementById("productMessage");
+ const storeSelect=document.getElementById("productStore"),filterStore=document.getElementById("productStoreFilter");
+ if(!area||!message)return;
+ message.className="muted";message.textContent="A carregar produtos...";area.innerHTML="";
+ try{
+  const [productsResult,storesResult]=await Promise.all([
+   db.from("products").select("*").order("created_at",{ascending:false}).limit(200),
    db.from("stores").select("id,name").order("name")
   ]);
-  if(productsResult.error) throw productsResult.error;
-  if(storesResult.error) throw storesResult.error;
-  const stores = storesResult.data || [];
-  if(storeSelect){
-   storeSelect.innerHTML = '<option value="">Selecione a loja</option>' +
-    stores.map(st => '<option value="' + escapeHTML(st.id) + '">' + escapeHTML(st.name) + '</option>').join("");
-   if(!stores.length) storeSelect.innerHTML = '<option value="">Registe primeiro uma loja</option>';
-  }
-  const rows = productsResult.data || [];
-  if(!rows.length){
-   message.textContent = "Ainda não existem produtos registados.";
-   return;
-  }
-  const storeNames = Object.fromEntries(stores.map(st => [st.id,st.name]));
-  message.textContent = "Foram encontrados " + rows.length + " produto(s).";
-  let html = '<table><thead><tr><th>Produto</th><th>Loja</th><th>Preço</th><th>Stock</th><th>Estado</th><th>Ação</th></tr></thead><tbody>';
-  rows.forEach(p => {
-   const active = p.active === true;
-   const action = '<button class="small-button" onclick="openEditProduct(\'' + escapeHTML(p.id) + '\')">Editar</button> ' +
-    (active
-     ? '<button class="small-button" style="background:#9b3b36" onclick="changeProductStatus(\'' + escapeHTML(p.id) + '\',false)">Desativar</button>'
-     : '<button class="small-button" style="background:#16834a" onclick="changeProductStatus(\'' + escapeHTML(p.id) + '\',true)">Ativar</button>');
-   html += '<tr><td><strong>' + escapeHTML(p.name) + '</strong><br><small>' + escapeHTML(p.description || "") + '</small></td><td>' + escapeHTML(storeNames[p.store_id] || p.store_id || "—") + '</td><td>' + escapeHTML(formatMoney(p.price)) + '</td><td>' + escapeHTML(p.stock ?? 0) + '</td><td>' + (active ? "Ativo" : "Inativo") + '</td><td>' + action + '</td></tr>';
-  });
-  html += "</tbody></table>";
-  area.innerHTML = html;
- } catch(error) {
-  message.className = "error";
-  message.textContent = "Erro ao carregar produtos: " + error.message;
- }
+  if(productsResult.error)throw productsResult.error;
+  if(storesResult.error)throw storesResult.error;
+  const stores=storesResult.data||[];
+  productStoreNames=Object.fromEntries(stores.map(st=>[st.id,st.name]));
+  if(storeSelect){storeSelect.innerHTML='<option value="">Selecione a loja</option>'+stores.map(st=>'<option value="'+escapeHTML(st.id)+'">'+escapeHTML(st.name)+'</option>').join("");if(!stores.length)storeSelect.innerHTML='<option value="">Registe primeiro uma loja</option>';}
+  if(filterStore){const selected=filterStore.value;filterStore.innerHTML='<option value="">Todas as lojas</option>'+stores.map(st=>'<option value="'+escapeHTML(st.id)+'">'+escapeHTML(st.name)+'</option>').join("");filterStore.value=selected;}
+  productCache=productsResult.data||[];renderProductRows();
+ }catch(error){message.className="error";message.textContent="Erro ao carregar produtos: "+error.message;}
 }
+function renderProductRows(){
+ const area=document.getElementById("productTableArea"),message=document.getElementById("productMessage");
+ if(!area||!message)return;
+ const search=(document.getElementById("productSearch")?.value||"").trim().toLowerCase();
+ const storeFilter=document.getElementById("productStoreFilter")?.value||"";
+ const statusFilter=document.getElementById("productStatusFilter")?.value||"";
+ const rows=productCache.filter(p=>{
+  const haystack=[p.name,p.description,productStoreNames[p.store_id]].join(" ").toLowerCase();
+  const statusOk=!statusFilter||(statusFilter==="active"?p.active===true:p.active!==true);
+  return (!search||haystack.includes(search))&&(!storeFilter||p.store_id===storeFilter)&&statusOk;
+ });
+ if(!productCache.length){message.textContent="Ainda não existem produtos registados.";area.innerHTML="";return;}
+ message.textContent="A mostrar "+rows.length+" de "+productCache.length+" produto(s).";
+ if(!rows.length){area.innerHTML='<p class="muted">Nenhum produto corresponde aos filtros escolhidos.</p>';return;}
+ let html='<table><thead><tr><th>Produto</th><th>Loja</th><th>Preço</th><th>Stock</th><th>Estado</th><th>Ação</th></tr></thead><tbody>';
+ rows.forEach(p=>{
+  const active=p.active===true;
+  const edit='<button class="small-button" onclick="openEditProduct(\''+escapeHTML(p.id)+'\')">Editar</button> ';
+  const toggle=active?'<button class="small-button" style="background:#9b3b36" onclick="changeProductStatus(\''+escapeHTML(p.id)+'\',false)">Desativar</button>':'<button class="small-button" style="background:#16834a" onclick="changeProductStatus(\''+escapeHTML(p.id)+'\',true)">Ativar</button>';
+  html+='<tr><td><strong>'+escapeHTML(p.name)+'</strong><br><small>'+escapeHTML(p.description||"")+'</small></td><td>'+escapeHTML(productStoreNames[p.store_id]||p.store_id||"—")+'</td><td>'+escapeHTML(formatMoney(p.price))+'</td><td>'+escapeHTML(p.stock??0)+'</td><td>'+(active?"Ativo":"Inativo")+'</td><td>'+edit+toggle+'</td></tr>';
+ });
+ area.innerHTML=html+'</tbody></table>';
+}
+function filterProducts(){renderProductRows();}
 
 function toggleProductForm(forceOpen){
  const form = document.getElementById("productCreateForm");
@@ -1259,7 +1261,7 @@ async function loadStores(){
  try {
   const [storesResult, merchantsResult] = await Promise.all([
    db.from("stores").select("*").order("created_at",{ascending:false}).limit(100),
-   db.from("merchants").select("id,business_name").eq("status","approved").order("business_name")
+   db.from("merchants").select("id,business_name,phone").eq("status","approved").order("business_name")
   ]);
   if(storesResult.error) throw storesResult.error;
   if(merchantsResult.error) throw merchantsResult.error;
@@ -1277,6 +1279,7 @@ async function loadStores(){
    return;
   }
   const merchantNames = Object.fromEntries((merchantsResult.data || []).map(m => [m.id,m.business_name]));
+  const merchantPhones = Object.fromEntries((merchantsResult.data || []).map(m => [m.id,m.phone]));
   message.textContent = "Foram encontradas " + rows.length + " loja(s).";
   let html = '<table><thead><tr><th>Loja</th><th>Comerciante</th><th>Telefone</th><th>Endereço</th><th>Estado</th><th>Ação</th></tr></thead><tbody>';
   rows.forEach(s => {
@@ -1286,7 +1289,7 @@ async function loadStores(){
    const action = status === "approved"
     ? '<button class="small-button" style="background:#9b3b36" onclick="changeStoreStatus(\'' + escapeHTML(s.id) + '\',\'suspended\')">Suspender</button>'
     : '<button class="small-button" style="background:#16834a" onclick="changeStoreStatus(\'' + escapeHTML(s.id) + '\',\'approved\')">Aprovar loja</button>';
-   html += '<tr><td><strong>' + escapeHTML(name) + '</strong><br><small>' + escapeHTML(s.description || "") + '</small></td><td>' + escapeHTML(merchantNames[merchantId] || merchantId || "—") + '</td><td>' + escapeHTML(s.phone || "—") + '</td><td>' + escapeHTML(s.address || "—") + '</td><td>' + escapeHTML(status === "active" || status === "approved" ? "Ativa" : status === "inactive" ? "Inativa" : status) + '</td><td>' + action + '</td></tr>';
+   html += '<tr><td><strong>' + escapeHTML(name) + '</strong><br><small>' + escapeHTML(s.description || "") + '</small></td><td>' + escapeHTML(merchantNames[merchantId] || merchantId || "—") + '</td><td>' + escapeHTML(merchantPhones[merchantId] || "—") + '</td><td>' + escapeHTML(s.address || "—") + '</td><td>' + escapeHTML(status === "active" || status === "approved" ? "Ativa" : status === "inactive" ? "Inativa" : status) + '</td><td>' + action + '</td></tr>';
   });
   html += "</tbody></table>";
   area.innerHTML = html;
@@ -1315,7 +1318,6 @@ async function createStore(event){
  const record = {
   merchant_id: document.getElementById("storeMerchant").value,
   name: document.getElementById("storeName").value.trim(),
-  phone: document.getElementById("storePhone").value.trim(),
   address: document.getElementById("storeAddress").value.trim(),
   description: document.getElementById("storeDescription").value.trim(),
   status: "pending"

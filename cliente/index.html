@@ -39,9 +39,10 @@
 <label for="mandaiCustomerName">Nome completo</label><input id="mandaiCustomerName" required minlength="2" maxlength="100" autocomplete="name">
 <label for="mandaiCustomerPhone">Telefone</label><input id="mandaiCustomerPhone" required minlength="6" maxlength="30" autocomplete="tel" placeholder="+244 ...">
 <label for="mandaiType">O que precisas de recolher?</label>
-<select id="mandaiType" required><option value="products">Produtos / compras</option><option value="documents">Documentos</option><option value="mixed">Produtos e documentos</option></select>
-<label for="mandaiDetails">Descreve os produtos, encomendas ou documentos</label>
-<textarea id="mandaiDetails" required minlength="5" maxlength="1500" rows="4" placeholder="Ex.: recolher uma encomenda na loja A, outra na loja B e um documento..."></textarea>
+<select id="mandaiType" required><option value="products">Produtos / compras</option><option value="documents">Documentos</option><option value="mixed">Produtos e documentos</option><option value="other">Outro</option></select>
+<label id="mandaiDetailsLabel" for="mandaiDetails">Descreve os produtos, encomendas ou documentos</label>
+<textarea id="mandaiDetails" required minlength="5" maxlength="1000" rows="4" placeholder="Descreve o que precisas que o estafeta recolha... (máximo 1.000 caracteres)"></textarea>
+<small id="mandaiCharCount" class="muted">0/1000 caracteres</small>
 <label for="mandaiPickups">Onde devemos recolher? (indica todos os locais)</label>
 <textarea id="mandaiPickups" required minlength="3" maxlength="1500" rows="3" placeholder="Nome da loja, bairro, rua ou ponto de referência de cada recolha..."></textarea>
 <label for="mandaiDestination">Morada onde devemos entregar</label>
@@ -118,6 +119,14 @@ function setServiceTab(tab){
  $("tabOrders").classList.toggle("active",showOrders);
  $("tabMandai").classList.toggle("active",!showOrders);
 }
+$("mandaiType").addEventListener("change",()=>{
+ const isOther=$("mandaiType").value==="other";
+ $("mandaiDetailsLabel").textContent=isOther?"Escreve o que realmente precisas que o estafeta pegue":"Descreve os produtos, encomendas ou documentos";
+ $("mandaiDetails").placeholder=isOther?"Explica o que precisas que o estafeta recolha (máximo 1.000 caracteres)...":"Descreve os produtos, encomendas ou documentos que devem ser recolhidos (máximo 1.000 caracteres)...";
+});
+$("mandaiDetails").addEventListener("input",()=>{
+ $("mandaiCharCount").textContent=$("mandaiDetails").value.length+"/1000 caracteres";
+});
 $("mandaiForm").addEventListener("submit",async event=>{
  event.preventDefault();
  const button=$("mandaiSubmit"),message=$("mandaiMessage");

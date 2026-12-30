@@ -460,13 +460,13 @@ async function loadOrders(){
   let html = '<div style="overflow-x:auto"><table><thead><tr><th>Encomenda</th><th>Cliente</th><th>Loja</th><th>Valor</th><th>Morada de entrega</th><th>Data</th><th>Estado / Alterar</th></tr></thead><tbody>';
   orders.forEach(order => {
    const customer = customers[order.customer_id] || {};
-   const customerName = customer.full_name || (order.customer_id ? "Cliente " + String(order.customer_id).slice(0,8) : "Não identificado");
+   const customerName = order.customer_name || customer.full_name || (order.customer_id ? "Cliente " + String(order.customer_id).slice(0,8) : "Não identificado");
    const currentStatus = order.status || "pending";
    const date = order.created_at ? new Date(order.created_at).toLocaleString("pt-PT") : "—";
    const options = ["pending","confirmed","preparing","shipped","delivered","cancelled"].map(status =>
     '<option value="' + status + '"' + (currentStatus === status || (currentStatus === "completed" && status === "delivered") ? " selected" : "") + '>' + orderStatusLabels[status] + '</option>'
    ).join("");
-   html += '<tr><td><strong>#' + escapeHTML(String(order.id).slice(0,8).toUpperCase()) + '</strong></td><td>' + escapeHTML(customerName) + '<br><small>' + escapeHTML(customer.phone || "Sem telefone") + '</small></td><td>' + escapeHTML(storeNames[order.store_id] || "Loja não identificada") + '</td><td><strong>' + escapeHTML(Number(order.total_amount || 0).toLocaleString("pt-PT")) + ' ' + escapeHTML(order.currency || "Kz") + '</strong></td><td>' + escapeHTML(order.delivery_address || "Não indicada") + '</td><td>' + escapeHTML(date) + '</td><td><select aria-label="Estado da encomenda" style="min-width:145px;padding:9px;border:1px solid #d8deea;border-radius:8px" onchange="updateOrderStatus(\'' + escapeHTML(order.id) + '\',this.value)">' + options + '</select></td></tr>';
+   html += '<tr><td><strong>#' + escapeHTML(String(order.id).slice(0,8).toUpperCase()) + '</strong></td><td>' + escapeHTML(customerName) + '<br><small>' + escapeHTML(order.customer_phone || customer.phone || "Sem telefone") + '</small></td><td>' + escapeHTML(storeNames[order.store_id] || "Loja não identificada") + '</td><td><strong>' + escapeHTML(Number(order.total_amount || 0).toLocaleString("pt-PT")) + ' ' + escapeHTML(order.currency || "Kz") + '</strong></td><td>' + escapeHTML(order.delivery_address || "Não indicada") + '</td><td>' + escapeHTML(date) + '</td><td><select aria-label="Estado da encomenda" style="min-width:145px;padding:9px;border:1px solid #d8deea;border-radius:8px" onchange="updateOrderStatus(\'' + escapeHTML(order.id) + '\',this.value)">' + options + '</select></td></tr>';
   });
   html += "</tbody></table></div>";
   area.innerHTML = html;

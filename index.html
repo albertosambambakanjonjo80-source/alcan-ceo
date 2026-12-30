@@ -533,6 +533,34 @@ async function showPage(page){
   return;
  }
 
+ if(page === "finance"){
+  content.innerHTML = `
+   <h1>Finanças da ALCAN EXPRESS</h1>
+   <p class="muted">Registe entradas e saídas de dinheiro e acompanhe o saldo do período.</p>
+   <div class="top-actions"><button onclick="toggleFinanceForm()">+ Registar movimento</button><button onclick="loadFinance()">Atualizar finanças</button></div>
+   <div class="panel">
+    <form id="financeForm" style="display:none;max-width:650px;margin-bottom:20px" onsubmit="createFinanceRecord(event)">
+     <h3>Novo movimento financeiro</h3>
+     <label>Tipo de movimento</label>
+     <select id="financeType" required style="width:100%;padding:13px;margin:9px 0;border:1px solid #d8deea;border-radius:8px"><option value="income">Entrada de dinheiro</option><option value="expense">Saída de dinheiro</option></select>
+     <label>Descrição</label><input id="financeDescription" maxlength="250" placeholder="Ex.: Comissão de entrega, combustível..." required>
+     <label>Valor (Kz)</label><input id="financeAmount" type="number" min="0.01" step="0.01" placeholder="Valor em Kz" required>
+     <div class="top-actions"><button id="financeSaveButton" type="submit">Guardar movimento</button><button type="button" style="background:#68758a" onclick="toggleFinanceForm(false)">Cancelar</button></div>
+    </form>
+    <div class="top-actions" style="align-items:end">
+     <label>Data inicial<input id="financeStart" type="date" style="display:block;min-width:150px"></label>
+     <label>Data final<input id="financeEnd" type="date" style="display:block;min-width:150px"></label>
+     <button onclick="loadFinance()">Aplicar período</button>
+    </div>
+    <p id="financeMessage" class="muted">A carregar movimentos...</p>
+    <div id="financeSummary" class="cards"></div>
+    <h3>Movimentos registados</h3><div id="financeTable"></div>
+   </div>`;
+  setDefaultFinanceDates();
+  await loadFinance();
+  return;
+ }
+
  const config = pageConfig[page];
  if(!config) return;
 
@@ -1070,6 +1098,54 @@ function filterMerchants(){
  });
  const count=document.getElementById("merchantFilterCount");
  if(count)count.textContent="A mostrar "+visible+" de "+rows.length+" comerciante(s).";
+}
+
+/* GESTÃO FINANCEIRA */
+function toggleFinanceForm(forceOpen){
+ const form=document.getElementById("financeForm");if(!form)return;
+ const open=typeof forceOpen==="boolean"?forceOpen:form.style.display==="none";
+ form.style.display=open?"block":"none";
+ if(open)document.getElementById("financeDescription")?.focus();
+}
+function setDefaultFinanceDates(){
+ const start=document.getElementById("financeStart"),end=document.getElementById("financeEnd");if(!start||!end)return;
+ const now=new Date(),first=new Date(now.getFullYear(),now.getMonth(),1);
+ const fmt=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+ start.value=fmt(first);end.value=fmt(now);
+}
+async function createFinanceRecord(event){
+ event.preventDefault();
+ if(!currentUser){alert("A sessão expirou. Inicie sessão novamente.");return;}
+ const button=document.getElementById("financeSaveButton"),message=document.getElementById("financeMessage");
+ const type=document.getElementById("financeType").value,description=document.getElementById("financeDescription").value.trim(),amount=Number(document.getElementById("financeAmount").value);
+ if(!["income","expense"].includes(type)||!description||!Number.isFinite(amount)||amount<=0){message.className="error";message.textContent="Indique o tipo, a descrição e um valor superior a zero.";return;}
+ button.disabled=true;button.textContent="A guardar...";
+ try{
+  const {error}=await db.from("financial_records").insert({record_type:type,description,amount,currency:"Kz"});
+  if(error)throw error;
+  document.getElementById("financeForm").reset();toggleFinanceForm(false);
+  message.className="muted";message.textContent="Movimento financeiro registado.";
+  await loadFinance();
+ }catch(error){message.className="error";message.textContent="Não foi possível guardar: "+error.message;}
+ finally{button.disabled=false;button.textContent="Guardar movimento";}
+}
+async function loadFinance(){
+ const message=document.getElementById("financeMessage"),summary=document.getElementById("financeSummary"),table=document.getElementById("financeTable");
+ if(!message||!summary||!table)return;
+ const start=document.getElementById("financeStart").value,end=document.getElementById("financeEnd").value;
+ if(!start||!end||start>end){message.className="error";message.textContent="Escolha um período válido.";return;}
+ message.className="muted";message.textContent="A consultar movimentos financeiros...";summary.innerHTML="";table.innerHTML="";
+ try{
+  const endDate=new Date(end+"T00:00:00");endDate.setDate(endDate.getDate()+1);
+  const {data,error}=await db.from("financial_records").select("id,record_type,description,amount,currency,created_at").gte("created_at",start+"T00:00:00").lt("created_at",endDate.toISOString()).order("created_at",{ascending:false}).limit(500);
+  if(error)throw error;
+  const rows=data||[],income=rows.filter(r=>r.record_type==="income").reduce((s,r)=>s+Number(r.amount||0),0),expense=rows.filter(r=>r.record_type==="expense").reduce((s,r)=>s+Number(r.amount||0),0),balance=income-expense;
+  const money=n=>Number(n).toLocaleString("pt-PT",{minimumFractionDigits:2,maximumFractionDigits:2})+" Kz";
+  summary.innerHTML=[["Entradas",money(income)],["Saídas",money(expense)],["Saldo do período",money(balance)],["Movimentos",rows.length]].map(([label,value])=>'<div class="card"><small>'+label+'</small><h2 style="font-size:22px">'+escapeHTML(value)+'</h2></div>').join("");
+  if(!rows.length){table.innerHTML='<p class="muted">Ainda não existem movimentos neste período. Registe a primeira entrada ou saída.</p>';}
+  else table.innerHTML='<table><thead><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th>Valor</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+escapeHTML(new Date(r.created_at).toLocaleString("pt-PT"))+'</td><td>'+escapeHTML(r.record_type==="income"?"Entrada":"Saída")+'</td><td>'+escapeHTML(r.description||"—")+'</td><td>'+escapeHTML(money(Number(r.amount)))+'</td></tr>').join("")+'</tbody></table>';
+  message.textContent="Foram encontrados "+rows.length+" movimento(s) no período selecionado. O saldo considera apenas os movimentos registados aqui.";
+ }catch(error){message.className="error";message.textContent="Erro ao consultar finanças: "+error.message;}
 }
 
 /* RELATÓRIOS OPERACIONAIS */

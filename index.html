@@ -433,6 +433,28 @@ async function showPage(page){
  }
 
 
+
+ if(page === "drivers"){
+  content.innerHTML = `
+   <h1>Condutores ALCAN MOTO</h1>
+   <p class="muted">Analise as candidaturas e aprove, rejeite ou suspenda os condutores da plataforma.</p>
+   <div class="top-actions"><button onclick="loadDrivers()">Atualizar condutores</button></div>
+   <div class="cards" id="driversSummary"></div>
+   <div class="panel">
+    <div class="top-actions" style="align-items:center;flex-wrap:wrap">
+     <input id="driverSearch" type="search" placeholder="Pesquisar nome, telefone, documento ou matrícula..." oninput="filterDrivers()" style="flex:1;min-width:220px">
+     <select id="driverStatusFilter" onchange="filterDrivers()" style="min-width:170px;padding:11px;border:1px solid #d8deea;border-radius:8px">
+      <option value="">Todos os estados</option><option value="pending">Pendentes</option><option value="approved">Aprovados</option><option value="rejected">Rejeitados</option><option value="suspended">Suspensos</option>
+     </select>
+    </div>
+    <p id="driversFilterCount" class="muted"></p>
+    <p id="driversMessage" class="muted">A carregar condutores...</p>
+    <div id="driversTableArea"></div>
+   </div>`;
+  await loadDrivers();
+  return;
+ }
+
  if(page === "deliveries"){
   content.innerHTML = `
    <h1>Gestão de entregas</h1>
@@ -737,6 +759,58 @@ async function updateOrderStatus(id,newStatus){
  }
 }
 
+
+
+/* GESTÃO DE CONDUTORES ALCAN MOTO */
+const driverStatusLabels={pending:"Pendente",approved:"Aprovado",rejected:"Rejeitado",suspended:"Suspenso"};
+async function loadDrivers(){
+ const area=document.getElementById("driversTableArea"),message=document.getElementById("driversMessage");
+ if(!area||!message)return;
+ message.className="muted";message.textContent="A carregar condutores...";area.innerHTML="";
+ try{
+  const {data,error}=await db.from("drivers").select("id,user_id,full_name,phone,document_number,vehicle_type,vehicle_plate,status,created_at").order("created_at",{ascending:false}).limit(300);
+  if(error)throw error;
+  const rows=data||[];
+  const counts={pending:0,approved:0,rejected:0,suspended:0};
+  rows.forEach(d=>{if(counts[d.status]!==undefined)counts[d.status]++;});
+  const summary=document.getElementById("driversSummary");
+  if(summary)summary.innerHTML=[["Pendentes",counts.pending],["Aprovados",counts.approved],["Rejeitados",counts.rejected],["Suspensos",counts.suspended]].map(x=>'<div class="card"><small>'+x[0]+'</small><h2>'+x[1]+'</h2></div>').join("");
+  if(!rows.length){message.textContent="Ainda não existem candidaturas de condutores. Quando alguém se registar como condutor, o pedido aparecerá aqui para aprovação.";return;}
+  message.textContent="Foram encontrados "+rows.length+" condutor(es).";
+  area.innerHTML='<div style="overflow-x:auto"><table><thead><tr><th>Condutor</th><th>Contacto</th><th>Documento</th><th>Veículo</th><th>Matrícula</th><th>Registado em</th><th>Estado / Ação</th></tr></thead><tbody>'+rows.map(d=>{
+   const date=d.created_at?new Date(d.created_at).toLocaleString("pt-PT"):"—";
+   const options=Object.keys(driverStatusLabels).map(s=>'<option value="'+s+'" '+(d.status===s?'selected':'')+'>'+driverStatusLabels[s]+'</option>').join("");
+   const vehicle=d.vehicle_type==="motorcycle"?"Motorizada":d.vehicle_type==="car"?"Automóvel":d.vehicle_type==="bicycle"?"Bicicleta":d.vehicle_type||"—";
+   return '<tr><td><strong>'+escapeHTML(d.full_name)+'</strong><br><small>ID: '+escapeHTML(String(d.id).slice(0,8))+'</small></td><td>'+escapeHTML(d.phone||"—")+'</td><td>'+escapeHTML(d.document_number||"—")+'</td><td>'+escapeHTML(vehicle)+'</td><td>'+escapeHTML(d.vehicle_plate||"—")+'</td><td>'+escapeHTML(date)+'</td><td><select id="driverStatus_'+escapeHTML(d.id)+'" style="min-width:130px;padding:8px">'+options+'</select><br><button class="small-button" style="margin-top:6px" onclick="saveDriverStatus(\''+escapeHTML(d.id)+'\')">Guardar estado</button></td></tr>';
+  }).join("")+'</tbody></table></div>';
+  filterDrivers();
+ }catch(error){message.className="error";message.textContent="Não foi possível carregar os condutores: "+error.message;}
+}
+function filterDrivers(){
+ const search=(document.getElementById("driverSearch")?.value||"").trim().toLocaleLowerCase("pt");
+ const status=document.getElementById("driverStatusFilter")?.value||"";
+ const rows=[...document.querySelectorAll("#driversTableArea tbody tr")];let visible=0;
+ rows.forEach(row=>{
+  const textMatch=!search||row.textContent.toLocaleLowerCase("pt").includes(search);
+  const statusSelect=row.querySelector("select");
+  const statusMatch=!status||(statusSelect&&statusSelect.value===status);
+  row.hidden=!(textMatch&&statusMatch);if(textMatch&&statusMatch)visible++;
+ });
+ const count=document.getElementById("driversFilterCount");
+ if(count)count.textContent=rows.length?"A mostrar "+visible+" de "+rows.length+" condutor(es).":"";
+}
+async function saveDriverStatus(id){
+ const message=document.getElementById("driversMessage");
+ const status=document.getElementById("driverStatus_"+id)?.value;
+ if(!driverStatusLabels[status])return;
+ if(!confirm("Confirma alterar o estado deste condutor para '"+driverStatusLabels[status]+"'?"))return;
+ try{
+  const {error}=await db.from("drivers").update({status}).eq("id",id);
+  if(error)throw error;
+  if(message){message.className="muted";message.textContent="Estado do condutor atualizado para "+driverStatusLabels[status]+".";}
+  await loadDrivers();
+ }catch(error){if(message){message.className="error";message.textContent="Não foi possível atualizar o condutor: "+error.message;}}
+}
 
 /* GESTÃO DE ENTREGAS */
 const deliveryStatusLabels = {

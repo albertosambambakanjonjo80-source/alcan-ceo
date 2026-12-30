@@ -318,7 +318,7 @@ async function showPage(page){
   <h1>${escapeHTML(config[0])}</h1>
   <div class="top-actions">
    <button onclick="showPage('${page}')">Atualizar lista</button>
-   ${page === "merchants" ? '<button onclick="toggleMerchantForm()">+ Registar comerciante</button>' : ''}
+   ${config[1] === "merchants" ? '<button onclick="toggleMerchantForm()" style="background:#16834a">+ Registar comerciante</button>' : ''}
   </div>
   <div class="panel">
    <form id="merchantCreateForm" style="display:none;max-width:650px;margin-bottom:22px" onsubmit="createMerchant(event)">

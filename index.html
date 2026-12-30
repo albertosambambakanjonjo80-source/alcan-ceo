@@ -22,15 +22,17 @@ async function loadMandaiRequests(){
  if(!area||!message)return;
  message.className="muted";message.textContent="A carregar pedidos...";area.innerHTML="";
  try{
-  const [requestsResult,driversResult]=await Promise.all([
-   db.from("mandai_requests").select("*").order("created_at",{ascending:false}).limit(200),
-   db.from("drivers").select("id,full_name,phone,status").eq("status","approved").order("full_name")
-  ]);
+  const requestPromise=db.from("mandai_requests").select("*").order("created_at",{ascending:false}).limit(200);
+  const timeoutPromise=new Promise((_,reject)=>setTimeout(()=>reject(new Error("A consulta demorou demasiado. Verifique a ligação e as permissões do Supabase.")),15000));
+  const requestsResult=await Promise.race([requestPromise,timeoutPromise]);
   if(requestsResult.error)throw requestsResult.error;
-  if(driversResult.error)throw driversResult.error;
-  const requests=requestsResult.data||[],drivers=driversResult.data||[];
+  const requests=requestsResult.data||[];
   if(!requests.length){message.textContent="Ainda não existem pedidos MANDAÍ.";return;}
-  message.textContent="Foram encontrados "+requests.length+" pedido(s).";
+  message.textContent="Foram encontrados "+requests.length+" pedido(s). A carregar estafetas...";
+  const driverResult=await db.from("drivers").select("id,full_name,phone,status").eq("status","approved").order("full_name");
+  const drivers=driverResult.error?[]:(driverResult.data||[]);
+  if(driverResult.error)message.textContent="Pedidos carregados. Não foi possível carregar estafetas: "+driverResult.error.message;
+  else message.textContent="Foram encontrados "+requests.length+" pedido(s).";
   const driverOptions='<option value="">Selecionar estafeta</option>'+drivers.map(d=>'<option value="'+escapeHTML(d.id)+'">'+escapeHTML(d.full_name||"Estafeta")+' — '+escapeHTML(d.phone||"Sem telefone")+'</option>').join("");
   area.innerHTML=requests.map(r=>{
    const date=r.created_at?new Date(r.created_at).toLocaleString("pt-PT"):"—";

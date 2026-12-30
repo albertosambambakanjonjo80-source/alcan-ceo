@@ -478,6 +478,7 @@ async function showPage(page){
      </div>
     </form>
     <p id="productMessage">A carregar produtos...</p>
+    <div id="productEditArea"></div>
     <div id="productTableArea"></div>
    </div>`;
   await loadProducts();
@@ -696,9 +697,10 @@ async function loadProducts(){
   let html = '<table><thead><tr><th>Produto</th><th>Loja</th><th>Preço</th><th>Stock</th><th>Estado</th><th>Ação</th></tr></thead><tbody>';
   rows.forEach(p => {
    const active = p.active === true;
-   const action = active
-    ? '<button class="small-button" style="background:#9b3b36" onclick="changeProductStatus(\'' + escapeHTML(p.id) + '\',false)">Desativar</button>'
-    : '<button class="small-button" style="background:#16834a" onclick="changeProductStatus(\'' + escapeHTML(p.id) + '\',true)">Ativar</button>';
+   const action = '<button class="small-button" onclick="openEditProduct(\'' + escapeHTML(p.id) + '\')">Editar</button> ' +
+    (active
+     ? '<button class="small-button" style="background:#9b3b36" onclick="changeProductStatus(\'' + escapeHTML(p.id) + '\',false)">Desativar</button>'
+     : '<button class="small-button" style="background:#16834a" onclick="changeProductStatus(\'' + escapeHTML(p.id) + '\',true)">Ativar</button>');
    html += '<tr><td><strong>' + escapeHTML(p.name) + '</strong><br><small>' + escapeHTML(p.description || "") + '</small></td><td>' + escapeHTML(storeNames[p.store_id] || p.store_id || "—") + '</td><td>' + escapeHTML(Number(p.price || 0).toLocaleString("pt-PT")) + ' Kz</td><td>' + escapeHTML(p.stock ?? 0) + '</td><td>' + (active ? "Ativo" : "Inativo") + '</td><td>' + action + '</td></tr>';
   });
   html += "</tbody></table>";
@@ -757,6 +759,60 @@ async function createProduct(event){
   button.disabled = false;
   button.textContent = "Guardar produto";
  }
+}
+
+
+function closeProductEdit(){
+ const area=document.getElementById("productEditArea");
+ if(area)area.innerHTML="";
+}
+async function openEditProduct(id){
+ const area=document.getElementById("productEditArea"),message=document.getElementById("productMessage");
+ if(!area)return;
+ area.innerHTML='<div class="panel"><p class="muted">A carregar dados do produto...</p></div>';
+ try{
+  const [pr,sr]=await Promise.all([
+   db.from("products").select("id,store_id,name,description,price,stock,image_url").eq("id",id).single(),
+   db.from("stores").select("id,name").order("name")
+  ]);
+  if(pr.error)throw pr.error;
+  if(sr.error)throw sr.error;
+  const p=pr.data,stores=sr.data||[];
+  area.innerHTML='<form class="panel" style="margin:12px 0;max-width:680px" onsubmit="saveEditedProduct(event,\''+escapeHTML(p.id)+'\')">'+
+   '<h3>Editar produto</h3>'+
+   '<label>Loja responsável</label><select id="editProductStore" required style="width:100%;padding:13px;margin:9px 0;border:1px solid #d8deea;border-radius:8px">'+stores.map(st=>'<option value="'+escapeHTML(st.id)+'"'+(st.id===p.store_id?' selected':'')+'>'+escapeHTML(st.name)+'</option>').join("")+'</select>'+
+   '<label>Nome do produto</label><input id="editProductName" maxlength="150" required value="'+escapeHTML(p.name)+'">'+
+   '<label>Descrição</label><textarea id="editProductDescription" maxlength="1000" rows="3" style="width:100%;padding:13px;margin:9px 0;border:1px solid #d8deea;border-radius:8px;font:inherit">'+escapeHTML(p.description||"")+'</textarea>'+
+   '<label>Preço (Kz)</label><input id="editProductPrice" type="number" min="0" step="0.01" required value="'+escapeHTML(p.price)+'">'+
+   '<label>Quantidade em stock</label><input id="editProductStock" type="number" min="0" step="1" required value="'+escapeHTML(p.stock)+'">'+
+   '<label>Link da imagem (opcional)</label><input id="editProductImage" type="url" value="'+escapeHTML(p.image_url||"")+'" placeholder="https://...">'+
+   '<div class="top-actions"><button id="updateProductButton" type="submit">Guardar alterações</button><button type="button" style="background:#68758a" onclick="closeProductEdit()">Cancelar</button></div></form>';
+  area.scrollIntoView({behavior:"smooth",block:"start"});
+ }catch(error){area.innerHTML="";if(message){message.className="error";message.textContent="Não foi possível abrir a edição: "+error.message;}}
+}
+async function saveEditedProduct(event,id){
+ event.preventDefault();
+ if(!currentUser){alert("A sessão expirou. Inicie sessão novamente.");return;}
+ const button=document.getElementById("updateProductButton"),message=document.getElementById("productMessage");
+ const record={
+  store_id:document.getElementById("editProductStore").value,
+  name:document.getElementById("editProductName").value.trim(),
+  description:document.getElementById("editProductDescription").value.trim(),
+  price:Number(document.getElementById("editProductPrice").value),
+  stock:Number(document.getElementById("editProductStock").value),
+  image_url:document.getElementById("editProductImage").value.trim()||null
+ };
+ if(!record.store_id||!record.name||!Number.isFinite(record.price)||record.price<0||!Number.isInteger(record.stock)||record.stock<0){
+  message.className="error";message.textContent="Verifique nome, loja, preço e stock. O stock deve ser um número inteiro igual ou superior a zero.";return;
+ }
+ button.disabled=true;button.textContent="A guardar...";
+ try{
+  const {error}=await db.from("products").update(record).eq("id",id);
+  if(error)throw error;
+  closeProductEdit();message.className="muted";message.textContent="Produto atualizado com sucesso.";
+  await loadProducts();
+ }catch(error){message.className="error";message.textContent="Não foi possível atualizar o produto: "+error.message;}
+ finally{button.disabled=false;button.textContent="Guardar alterações";}
 }
 
 async function changeProductStatus(id,active){

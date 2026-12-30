@@ -628,7 +628,7 @@ async function loadStores(){
  try {
   const [storesResult, merchantsResult] = await Promise.all([
    db.from("stores").select("*").order("created_at",{ascending:false}).limit(100),
-   db.from("merchants").select("id,business_name").order("business_name")
+   db.from("merchants").select("id,business_name").eq("status","approved").order("business_name")
   ]);
   if(storesResult.error) throw storesResult.error;
   if(merchantsResult.error) throw merchantsResult.error;
@@ -647,15 +647,15 @@ async function loadStores(){
   }
   const merchantNames = Object.fromEntries((merchantsResult.data || []).map(m => [m.id,m.business_name]));
   message.textContent = "Foram encontradas " + rows.length + " loja(s).";
-  let html = '<table><thead><tr><th>Loja</th><th>Comerciante</th><th>Telefone</th><th>Endereço</th><th>Estado</th><th>Ação</th></tr></thead><tbody>';
+  let html = '<table><thead><tr><th>Loja</th><th>Comerciante</th><th>Endereço</th><th>Estado</th><th>Ação</th></tr></thead><tbody>';
   rows.forEach(s => {
    const merchantId = s.merchant_id || s.merchant || "";
    const name = s.name || s.store_name || s.business_name || "Loja sem nome";
-   const status = String(s.status || "active").toLowerCase();
-   const action = status === "active" || status === "approved"
-    ? '<button class="small-button" style="background:#9b3b36" onclick="changeStoreStatus(\'' + escapeHTML(s.id) + '\',\'inactive\')">Desativar</button>'
-    : '<button class="small-button" style="background:#16834a" onclick="changeStoreStatus(\'' + escapeHTML(s.id) + '\',\'active\')">Ativar</button>';
-   html += '<tr><td><strong>' + escapeHTML(name) + '</strong><br><small>' + escapeHTML(s.description || "") + '</small></td><td>' + escapeHTML(merchantNames[merchantId] || merchantId || "—") + '</td><td>' + escapeHTML(s.phone || "—") + '</td><td>' + escapeHTML(s.address || "—") + '</td><td>' + escapeHTML(status === "active" || status === "approved" ? "Ativa" : status === "inactive" ? "Inativa" : status) + '</td><td>' + action + '</td></tr>';
+   const status = String(s.status || "pending").toLowerCase();
+   const action = status === "approved"
+    ? '<button class="small-button" style="background:#9b3b36" onclick="changeStoreStatus(\'' + escapeHTML(s.id) + '\',\'suspended\')">Suspender</button>'
+    : '<button class="small-button" style="background:#16834a" onclick="changeStoreStatus(\'' + escapeHTML(s.id) + '\',\'approved\')">Aprovar loja</button>';
+   html += '<tr><td><strong>' + escapeHTML(name) + '</strong><br><small>' + escapeHTML(s.description || "") + '</small></td><td>' + escapeHTML(merchantNames[merchantId] || merchantId || "—") + '</td><td>' + escapeHTML(s.address || "—") + '</td><td>' + escapeHTML(status === "active" || status === "approved" ? "Ativa" : status === "inactive" ? "Inativa" : status) + '</td><td>' + action + '</td></tr>';
   });
   html += "</tbody></table>";
   area.innerHTML = html;
@@ -684,10 +684,9 @@ async function createStore(event){
  const record = {
   merchant_id: document.getElementById("storeMerchant").value,
   name: document.getElementById("storeName").value.trim(),
-  phone: document.getElementById("storePhone").value.trim(),
   address: document.getElementById("storeAddress").value.trim(),
   description: document.getElementById("storeDescription").value.trim(),
-  status: "active"
+  status: "pending"
  };
  if(!record.merchant_id || !record.name || !record.address){
   message.className = "error";
@@ -718,7 +717,7 @@ async function changeStoreStatus(id,status){
   alert("A sessão expirou. Inicie sessão novamente.");
   return;
  }
- const action = status === "active" ? "ativar" : "desativar";
+ const action = status === "approved" ? "aprovar" : status === "suspended" ? "suspender" : "rejeitar";
  if(!confirm("Confirma que pretende " + action + " esta loja?")) return;
  const message = document.getElementById("storeMessage");
  try {

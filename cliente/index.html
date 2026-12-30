@@ -81,7 +81,8 @@ const SUPABASE_KEY="sb_publishable_ts11Tcq5HWLzWJwFSWRecQ_9fxDfgmt";
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let stores=[],products=[],cart={};
 const $=id=>document.getElementById(id);
-const money=value=>Number(value||0).toLocaleString("pt-PT")+" Kz";
+const moneyFormatter = new Intl.NumberFormat("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2});
+const money=value=>moneyFormatter.format(Number(value||0))+" Kz";
 function escapeHTML(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 async function loadStores(){
  const {data,error}=await db.from("stores").select("id,name,address").eq("status","approved").order("name");

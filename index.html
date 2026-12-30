@@ -390,11 +390,28 @@ async function showPage(page){
 
  if(page === "reports"){
   content.innerHTML = `
-   <h1>Relatórios</h1>
+   <h1>Relatórios da plataforma</h1>
+   <p class="muted">Acompanhe o movimento das encomendas, vendas concluídas e produtos com pouco stock.</p>
    <div class="panel">
-    <p>O módulo de relatórios será ligado aos dados financeiros e operacionais numa próxima etapa.</p>
-    <p>Moeda oficial: Kwanza (Kz).</p>
+    <div class="top-actions" style="align-items:end">
+     <label>Data inicial<input id="reportStart" type="date" style="display:block;min-width:150px"></label>
+     <label>Data final<input id="reportEnd" type="date" style="display:block;min-width:150px"></label>
+     <button onclick="loadReports()">Aplicar período</button>
+    </div>
+    <p id="reportMessage" class="muted">A preparar relatório...</p>
+    <div class="cards" id="reportCards"></div>
+    <div class="panel">
+     <h3>Encomendas por estado</h3>
+     <div id="reportStatuses"></div>
+    </div>
+    <div class="panel">
+     <h3>Produtos com pouco stock</h3>
+     <p class="muted">Produtos ativos com 5 ou menos unidades disponíveis.</p>
+     <div id="reportLowStock"></div>
+    </div>
    </div>`;
+  setDefaultReportDates();
+  await loadReports();
   return;
  }
 
@@ -1053,6 +1070,52 @@ function filterMerchants(){
  });
  const count=document.getElementById("merchantFilterCount");
  if(count)count.textContent="A mostrar "+visible+" de "+rows.length+" comerciante(s).";
+}
+
+/* RELATÓRIOS OPERACIONAIS */
+let reportOrdersCache = [];
+function setDefaultReportDates(){
+ const start=document.getElementById("reportStart"),end=document.getElementById("reportEnd");
+ if(!start||!end)return;
+ const now=new Date(),first=new Date(now.getFullYear(),now.getMonth(),1);
+ const localDate=d=>{const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,"0"),day=String(d.getDate()).padStart(2,"0");return y+"-"+m+"-"+day;};
+ start.value=localDate(first);end.value=localDate(now);
+}
+async function loadReports(){
+ const message=document.getElementById("reportMessage"),cards=document.getElementById("reportCards");
+ const statusesArea=document.getElementById("reportStatuses"),stockArea=document.getElementById("reportLowStock");
+ if(!message||!cards||!statusesArea||!stockArea)return;
+ const startValue=document.getElementById("reportStart").value,endValue=document.getElementById("reportEnd").value;
+ if(!startValue||!endValue||startValue>endValue){message.className="error";message.textContent="Escolha um período válido. A data inicial não pode ser posterior à data final.";return;}
+ message.className="muted";message.textContent="A calcular relatório...";
+ cards.innerHTML="";statusesArea.innerHTML="";stockArea.innerHTML="";
+ try{
+  const endExclusive=new Date(endValue+"T00:00:00");
+  endExclusive.setDate(endExclusive.getDate()+1);
+  const [ordersResult,stockResult]=await Promise.all([
+   db.from("orders").select("id,total_amount,status,created_at,currency").gte("created_at",startValue+"T00:00:00").lt("created_at",endExclusive.toISOString()).order("created_at",{ascending:false}).limit(1000),
+   db.from("products").select("id,name,stock,price").eq("active",true).lte("stock",5).order("stock",{ascending:true}).limit(20)
+  ]);
+  if(ordersResult.error)throw ordersResult.error;
+  if(stockResult.error)throw stockResult.error;
+  reportOrdersCache=ordersResult.data||[];
+  const orders=reportOrdersCache;
+  const delivered=orders.filter(o=>o.status==="delivered");
+  const pending=orders.filter(o=>o.status==="pending"||o.status==="confirmed"||o.status==="preparing"||o.status==="shipped");
+  const cancelled=orders.filter(o=>o.status==="cancelled");
+  const revenue=delivered.reduce((sum,o)=>sum+Number(o.total_amount||0),0);
+  const average=delivered.length?revenue/delivered.length:0;
+  const money=n=>Number(n||0).toLocaleString("pt-PT",{maximumFractionDigits:2})+" Kz";
+  const metrics=[["Encomendas recebidas",orders.length],["Entregues",delivered.length],["Por concluir",pending.length],["Canceladas",cancelled.length],["Vendas concluídas",money(revenue)],["Valor médio por venda",money(average)]];
+  cards.innerHTML=metrics.map(([label,value])=>'<div class="card"><small>'+escapeHTML(label)+'</small><h2 style="font-size:22px">'+escapeHTML(value)+'</h2></div>').join("");
+  const labels={pending:"Pendentes",confirmed:"Confirmadas",preparing:"Em preparação",shipped:"Enviadas",delivered:"Entregues",cancelled:"Canceladas"};
+  const counts=orders.reduce((acc,o)=>{const key=o.status||"unknown";acc[key]=(acc[key]||0)+1;return acc;},{});
+  const statusRows=Object.keys(labels).filter(k=>counts[k]).map(k=>'<tr><td>'+labels[k]+'</td><td>'+counts[k]+'</td></tr>').join("");
+  statusesArea.innerHTML=statusRows?'<table><thead><tr><th>Estado</th><th>Quantidade</th></tr></thead><tbody>'+statusRows+'</tbody></table>':'<p class="muted">Sem encomendas neste período.</p>';
+  const low=stockResult.data||[];
+  stockArea.innerHTML=low.length?'<table><thead><tr><th>Produto</th><th>Stock</th><th>Preço</th></tr></thead><tbody>'+low.map(p=>'<tr><td>'+escapeHTML(p.name)+'</td><td>'+escapeHTML(p.stock)+'</td><td>'+money(p.price)+'</td></tr>').join("")+'</tbody></table>':'<p class="muted">Não há produtos ativos com 5 ou menos unidades.</p>';
+  message.textContent="Relatório atualizado para "+new Date(startValue+"T00:00:00").toLocaleDateString("pt-PT")+" a "+new Date(endValue+"T00:00:00").toLocaleDateString("pt-PT")+". Foram analisadas "+orders.length+" encomenda(s).";
+ }catch(error){message.className="error";message.textContent="Não foi possível gerar o relatório: "+error.message;}
 }
 
 /* GESTÃO DE COMERCIANTES */

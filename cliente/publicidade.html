@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#102d52">
+<title>ALCAN EXPRESS | Área do comerciante</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{font-family:Arial,sans-serif;color:#172033;background:#f3f6fb}*{box-sizing:border-box}body{margin:0}header{background:#102d52;color:#fff;padding:20px max(18px,calc((100% - 980px)/2));display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}header strong{font-size:21px}header a{color:#dceaff;text-decoration:none}main{max-width:980px;margin:28px auto;padding:0 16px}.panel{background:#fff;border-radius:14px;padding:22px;margin-bottom:18px;box-shadow:0 4px 16px #142b4b0c}.panel h1,.panel h2{margin-top:0;color:#123c75}.muted{color:#68758a}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}label{display:block;font-size:13px;font-weight:bold;margin:12px 0 5px}input,textarea{width:100%;padding:12px;border:1px solid #d6deea;border-radius:8px;font:inherit;background:#fff}textarea{min-height:90px;resize:vertical}button{border:0;border-radius:8px;background:#1455a0;color:#fff;padding:12px 16px;cursor:pointer;font-weight:bold}button:disabled{opacity:.5;cursor:wait}.green{background:#16834a}.grey{background:#68758a}.notice{font-size:14px;margin:12px 0;overflow-wrap:anywhere}.error{color:#b42318}.success{color:#167347}.hidden{display:none!important}.price{font-size:24px;font-weight:bold;color:#1455a0}.ad{border:1px solid #e4eaf2;border-radius:12px;padding:16px;margin:12px 0}.tag{display:inline-block;background:#eef3fa;color:#24476f;padding:5px 9px;border-radius:20px;font-size:12px;font-weight:bold}.tag.good{background:#e5f6ed;color:#167347}.tag.warn{background:#fff4df;color:#946200}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.help{background:#edf4fc;border-left:4px solid #1455a0;padding:13px;border-radius:8px;font-size:14px;line-height:1.5}a.whatsapp{color:#1455a0;font-weight:bold}@media(max-width:600px){header{padding:18px}main{margin-top:18px}.panel{padding:17px}}
+</style>
+</head>
+<body>
+<header><strong>ALCAN EXPRESS · Comerciante</strong><a href="./index.html">← Voltar à plataforma</a></header>
+<main>
+<section class="panel" id="authPanel">
+<h1>Área do comerciante</h1>
+<p class="muted">Cria a tua conta ou entra para gerir as tuas publicidades na ALCAN EXPRESS.</p>
+<div class="grid">
+<form id="loginForm">
+<h2>Entrar</h2>
+<label for="loginEmail">E-mail</label><input id="loginEmail" type="email" autocomplete="email" required>
+<label for="loginPassword">Palavra-passe</label><input id="loginPassword" type="password" autocomplete="current-password" required minlength="6">
+<div class="actions"><button id="loginButton" type="submit">Entrar na minha conta</button></div>
+<p id="loginMessage" class="notice" aria-live="polite"></p>
+</form>
+<form id="signupForm">
+<h2>Criar conta</h2>
+<label for="signupEmail">E-mail</label><input id="signupEmail" type="email" autocomplete="email" required>
+<label for="signupPassword">Criar palavra-passe</label><input id="signupPassword" type="password" autocomplete="new-password" minlength="8" required>
+<div class="actions"><button class="green" id="signupButton" type="submit">Criar conta de comerciante</button></div>
+<p id="signupMessage" class="notice" aria-live="polite"></p>
+</form>
+</div>
+</section>
+
+<section class="panel hidden" id="merchantPanel">
+<div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><div><h1 id="merchantHeading">A tua área</h1><p class="muted" id="merchantEmail"></p></div><button class="grey" id="logoutButton" type="button">Terminar sessão</button></div>
+<div id="profileArea" class="hidden">
+<h2>Registar o teu negócio</h2>
+<p class="muted">Preenche os dados. A equipa ALCAN vai analisar e aprovar o registo antes de poderes anunciar.</p>
+<form id="merchantForm">
+<label for="businessName">Nome do negócio</label><input id="businessName" maxlength="120" required>
+<div class="grid"><div><label for="businessPhone">Telefone</label><input id="businessPhone" type="tel" maxlength="40" required></div><div><label for="businessAddress">Endereço / localização</label><input id="businessAddress" maxlength="250" required></div></div>
+<label for="businessDescription">Descrição do negócio</label><textarea id="businessDescription" maxlength="1000"></textarea>
+<div class="actions"><button class="green" id="merchantSubmit" type="submit">Enviar para aprovação</button></div><p id="merchantMessage" class="notice" aria-live="polite"></p>
+</form>
+</div>
+<div id="pendingArea" class="hidden">
+<span class="tag warn">Registo em análise</span><h2>Aguardamos a aprovação do teu negócio</h2><p class="muted">Assim que a administração aprovar o comerciante, poderás submeter anúncios e acompanhar os pagamentos nesta página.</p>
+</div>
+<div id="approvedArea" class="hidden">
+<div class="help">Preço atual por publicidade: <div class="price" id="currentAdPrice">A consultar...</div>Depois de submeteres o anúncio, a administração vai indicar os dados oficiais para pagamento. Quando pagares, regista aqui o meio e a referência da operação. A publicidade só será aprovada após confirmação do recebimento.</div>
+<h2 style="margin-top:24px">Submeter nova publicidade</h2>
+<form id="adForm">
+<label for="adTitle">Título do anúncio</label><input id="adTitle" maxlength="120" required placeholder="Ex.: Promoção de fim de semana">
+<label for="adDescription">Descrição</label><textarea id="adDescription" maxlength="1000" placeholder="Explica o produto, serviço ou promoção..."></textarea>
+<label for="adImage">Link da imagem (opcional)</label><input id="adImage" type="url" maxlength="1000" placeholder="https://...">
+<div class="actions"><button class="green" id="adSubmit" type="submit">Submeter publicidade</button></div><p id="adMessage" class="notice" aria-live="polite"></p>
+</form>
+<h2 style="margin-top:28px">As minhas publicidades</h2><div id="adsList"><p class="muted">A carregar...</p></div>
+</div>
+</section>
+</main>
+<script>
+"use strict";
+const SUPABASE_URL="https://ccjarymdrdqltbywungl.supabase.co";
+const SUPABASE_KEY="sb_publishable_ts11Tcq5HWLzWJwFSWRecQ_9fxDfgmt";
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const $=id=>document.getElementById(id);
+let currentUser=null,merchant=null,advertisementPrice=100;
+const money=new Intl.NumberFormat("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2});
+function fmt(value){return money.format(Number(value||0))+" Kz";}
+function esc(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function message(id,text,type="notice"){const el=$(id);if(el){el.className="notice "+type;el.textContent=text;}}
+function showAuth(){ $("authPanel").classList.remove("hidden");$("merchantPanel").classList.add("hidden");}
+function showMerchant(){ $("authPanel").classList.add("hidden");$("merchantPanel").classList.remove("hidden");$("merchantEmail").textContent=currentUser?.email||"";}
+async function loadMerchantArea(){
+ showMerchant();
+ $("profileArea").classList.add("hidden");$("pendingArea").classList.add("hidden");$("approvedArea").classList.add("hidden");
+ const {data,error}=await db.from("merchants").select("id,business_name,phone,address,description,status").eq("user_id",currentUser.id).maybeSingle();
+ if(error){$("merchantHeading").textContent="Não foi possível carregar a conta";message("merchantMessage",error.message,"error");$("profileArea").classList.remove("hidden");return;}
+ merchant=data;
+ if(!merchant){$("merchantHeading").textContent="Completa o registo do teu negócio";$("profileArea").classList.remove("hidden");return;}
+ $("merchantHeading").textContent=merchant.business_name;
+ if(merchant.status!=="approved"){$("pendingArea").classList.remove("hidden");return;}
+ $("approvedArea").classList.remove("hidden");
+ await loadAdPrice();await loadMyAds();
+}
+async function loadAdPrice(){
+ const {data,error}=await db.from("platform_settings").select("setting_value").eq("setting_name","advertisement_price_kz").maybeSingle();
+ if(error){$("currentAdPrice").textContent="Indisponível";return;}
+ advertisementPrice=Number(data?.setting_value?.amount??100);$("currentAdPrice").textContent=fmt(advertisementPrice);
+}
+async function loadMyAds(){
+ const list=$("adsList");list.innerHTML='<p class="muted">A carregar publicidades...</p>';
+ const {data,error}=await db.from("advertisements").select("id,title,description,price,status,created_at,payment_status,payment_method,payment_reference,payment_notes,payment_confirmed_at").eq("merchant_id",merchant.id).order("created_at",{ascending:false});
+ if(error){list.innerHTML='<p class="error">Não foi possível carregar: '+esc(error.message)+'</p>';return;}
+ if(!data?.length){list.innerHTML='<p class="muted">Ainda não submeteste nenhuma publicidade.</p>';return;}
+ const status={pending:"A aguardar aprovação",approved:"Aprovada",rejected:"Rejeitada",suspended:"Suspensa"};
+ const payment={pending:"Pagamento por confirmar",confirmed:"Pagamento confirmado",rejected:"Pagamento rejeitado"};
+ list.innerHTML=data.map(ad=>{
+  const confirmed=ad.payment_status==="confirmed";
+  return '<article class="ad"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>'+esc(ad.title)+'</strong><span class="tag '+(ad.status==="approved"?"good":"warn")+'">'+(status[ad.status]||esc(ad.status))+'</span></div>'+
+  '<p>'+esc(ad.description||"Sem descrição")+'</p><strong>'+fmt(ad.price)+'</strong><p class="muted">Pagamento: '+(payment[ad.payment_status]||esc(ad.payment_status))+'</p>'+
+  (ad.payment_method?'<p class="muted">Meio: '+esc(ad.payment_method)+' · Referência: '+esc(ad.payment_reference||"—")+'</p>':'')+
+  (confirmed?'<p class="success">Recebimento confirmado pela ALCAN em '+esc(ad.payment_confirmed_at?new Date(ad.payment_confirmed_at).toLocaleString("pt-PT"):"—")+'.</p>':
+  '<form class="paymentForm" data-id="'+esc(ad.id)+'"><div class="grid"><div><label>Meio de pagamento</label><input name="method" maxlength="80" required placeholder="Ex.: transferência bancária"></div><div><label>Referência da operação</label><input name="reference" maxlength="120" required placeholder="Código ou referência"></div></div><label>Observação (opcional)</label><input name="notes" maxlength="300" placeholder="Informação adicional"><div class="actions"><button type="submit">Registar pagamento efetuado</button></div><p class="notice paymentMessage"></p></form>')+
+  '</article>';
+ }).join("");
+ list.querySelectorAll(".paymentForm").forEach(form=>form.addEventListener("submit",submitPayment));
+}
+$("signupForm").addEventListener("submit",async e=>{
+ e.preventDefault();const button=$("signupButton");button.disabled=true;message("signupMessage","A criar a conta...");
+ try{
+  const {data,error}=await db.auth.signUp({email:$("signupEmail").value.trim(),password:$("signupPassword").value});
+  if(error)throw error;
+  if(data.session){currentUser=data.user;await loadMerchantArea();message("merchantMessage","Conta criada. Completa os dados do teu negócio.");}
+  else message("signupMessage","Conta criada. Confirma o teu e-mail através da mensagem enviada e depois entra nesta página.");
+ }catch(err){message("signupMessage",err.message,"error");}
+ finally{button.disabled=false;}
+});
+$("loginForm").addEventListener("submit",async e=>{
+ e.preventDefault();const button=$("loginButton");button.disabled=true;message("loginMessage","A entrar...");
+ try{const {data,error}=await db.auth.signInWithPassword({email:$("loginEmail").value.trim(),password:$("loginPassword").value});if(error)throw error;currentUser=data.user;await loadMerchantArea();}
+ catch(err){message("loginMessage",err.message,"error");}
+ finally{button.disabled=false;}
+});
+$("merchantForm").addEventListener("submit",async e=>{
+ e.preventDefault();const button=$("merchantSubmit");button.disabled=true;message("merchantMessage","A enviar registo...");
+ try{
+  const {error}=await db.from("merchants").insert({user_id:currentUser.id,business_name:$("businessName").value.trim(),phone:$("businessPhone").value.trim(),address:$("businessAddress").value.trim(),description:$("businessDescription").value.trim()||null,status:"pending"});
+  if(error)throw error;await loadMerchantArea();
+ }catch(err){message("merchantMessage",err.message,"error");}
+ finally{button.disabled=false;}
+});
+$("adForm").addEventListener("submit",async e=>{
+ e.preventDefault();const button=$("adSubmit");button.disabled=true;message("adMessage","A submeter publicidade...");
+ try{
+  const {data,error}=await db.rpc("create_advertisement_request",{p_title:$("adTitle").value.trim(),p_description:$("adDescription").value.trim(),p_image_url:$("adImage").value.trim()||null});
+  if(error)throw error;
+  message("adMessage","Publicidade submetida. Valor a pagar: "+fmt(data?.amount??advertisementPrice)+". Aguarda os dados oficiais de pagamento da administração.","success");
+  $("adForm").reset();await loadMyAds();
+ }catch(err){message("adMessage",err.message,"error");}
+ finally{button.disabled=false;}
+});
+async function submitPayment(e){
+ e.preventDefault();const form=e.currentTarget,button=form.querySelector("button"),out=form.querySelector(".paymentMessage");button.disabled=true;out.textContent="A registar...";
+ const fd=new FormData(form);
+ try{
+  const {error}=await db.rpc("submit_advertisement_payment",{p_advertisement_id:form.dataset.id,p_payment_method:String(fd.get("method")||""),p_payment_reference:String(fd.get("reference")||""),p_payment_notes:String(fd.get("notes")||"")});
+  if(error)throw error;await loadMyAds();
+ }catch(err){out.className="notice error";out.textContent=err.message;button.disabled=false;}
+}
+$("logoutButton").addEventListener("click",async()=>{await db.auth.signOut();currentUser=null;merchant=null;showAuth();});
+(async()=>{const {data}=await db.auth.getSession();if(data.session){currentUser=data.session.user;await loadMerchantArea();}else showAuth();})();
+</script>
+</body>
+</html>

@@ -432,6 +432,26 @@ async function showPage(page){
   return;
  }
 
+
+ if(page === "deliveries"){
+  content.innerHTML = `
+   <h1>Gestão de entregas</h1>
+   <p class="muted">Crie entregas a partir das encomendas, atribua estafetas aprovados e acompanhe cada etapa até à conclusão.</p>
+   <div class="top-actions"><button onclick="loadDeliveries()">Atualizar entregas</button></div>
+   <div class="cards" id="deliverySummary"></div>
+   <div class="panel">
+    <h3>Criar entrega a partir de uma encomenda</h3>
+    <div class="top-actions" style="align-items:center;flex-wrap:wrap">
+     <select id="deliveryOrderSelect" style="flex:1;min-width:240px;padding:12px;border:1px solid #d8deea;border-radius:8px"><option value="">A carregar encomendas...</option></select>
+     <button onclick="createDeliveryFromOrder()">＋ Criar entrega</button>
+    </div>
+    <p id="deliveriesMessage" class="muted">A carregar entregas...</p>
+    <div id="deliveriesTableArea"></div>
+   </div>`;
+  await loadDeliveries();
+  return;
+ }
+
  if(page === "orders"){
   content.innerHTML = `
    <h1>Gestão de encomendas</h1>
@@ -714,6 +734,121 @@ async function updateOrderStatus(id,newStatus){
   message.className = "error";
   message.textContent = "Não foi possível atualizar a encomenda: " + error.message;
   await loadOrders();
+ }
+}
+
+
+/* GESTÃO DE ENTREGAS */
+const deliveryStatusLabels = {
+ pending:"Pendente",
+ accepted:"Aceite pelo estafeta",
+ picked_up:"Recolhida",
+ delivered:"Entregue",
+ cancelled:"Cancelada"
+};
+
+async function loadDeliveries(){
+ const area=document.getElementById("deliveriesTableArea");
+ const message=document.getElementById("deliveriesMessage");
+ const orderSelect=document.getElementById("deliveryOrderSelect");
+ if(!area||!message)return;
+ message.className="muted";
+ message.textContent="A carregar entregas...";
+ area.innerHTML="";
+ try{
+  const [deliveriesResult,driversResult,ordersResult,storesResult]=await Promise.all([
+   db.from("deliveries").select("*").order("created_at",{ascending:false}).limit(300),
+   db.from("drivers").select("id,full_name,phone,status").eq("status","approved").order("full_name"),
+   db.from("orders").select("id,customer_name,customer_phone,store_id,total_amount,currency,status,delivery_address,created_at").order("created_at",{ascending:false}).limit(300),
+   db.from("stores").select("id,name,address")
+  ]);
+  if(deliveriesResult.error)throw deliveriesResult.error;
+  if(driversResult.error)throw driversResult.error;
+  if(ordersResult.error)throw ordersResult.error;
+  if(storesResult.error)throw storesResult.error;
+  const deliveries=deliveriesResult.data||[];
+  const drivers=driversResult.data||[];
+  const orders=ordersResult.data||[];
+  const stores=Object.fromEntries((storesResult.data||[]).map(s=>[s.id,s]));
+  const orderMap=Object.fromEntries(orders.map(o=>[o.id,o]));
+  const assignedOrderIds=new Set(deliveries.map(d=>d.order_id).filter(Boolean));
+  const eligible=orders.filter(o=>!assignedOrderIds.has(o.id)&&o.status!=="cancelled"&&o.status!=="delivered"&&o.status!=="completed"&&o.delivery_address);
+  if(orderSelect){
+   orderSelect.innerHTML='<option value="">Selecione uma encomenda por entregar</option>'+eligible.map(o=>{
+    const customer=o.customer_name||"Cliente";
+    const ref=String(o.id).slice(0,8).toUpperCase();
+    return '<option value="'+escapeHTML(o.id)+'">'+escapeHTML(ref+" — "+customer+" — "+Number(o.total_amount||0).toLocaleString("pt-PT")+" Kz")+'</option>';
+   }).join("");
+   if(!eligible.length)orderSelect.innerHTML='<option value="">Não há encomendas disponíveis para criar entrega</option>';
+  }
+  const counts={pending:0,accepted:0,picked_up:0,delivered:0,cancelled:0};
+  deliveries.forEach(d=>{if(counts[d.status]!==undefined)counts[d.status]++;});
+  const summary=document.getElementById("deliverySummary");
+  if(summary)summary.innerHTML=[
+   ["Pendentes",counts.pending],["Aceites",counts.accepted],["Recolhidas",counts.picked_up],["Entregues",counts.delivered]
+  ].map(x=>'<div class="card"><span>'+x[0]+'</span><strong>'+x[1]+'</strong></div>').join("");
+  if(!deliveries.length){
+   message.textContent="Ainda não existem entregas. Pode criar uma a partir de uma encomenda com morada de entrega.";
+   return;
+  }
+  message.textContent="Foram encontradas "+deliveries.length+" entrega(s).";
+  area.innerHTML='<div style="overflow-x:auto"><table><thead><tr><th>Referência / Cliente</th><th>Recolha</th><th>Destino</th><th>Estafeta</th><th>Valor da entrega (Kz)</th><th>Estado</th><th>Ação</th></tr></thead><tbody>'+
+   deliveries.map(d=>{
+    const order=orderMap[d.order_id]||{};
+    const store=stores[order.store_id]||{};
+    const driverOptions='<option value="">Por atribuir</option>'+drivers.map(dr=>'<option value="'+escapeHTML(dr.id)+'" '+(d.driver_id===dr.id?'selected':'')+'>'+escapeHTML(dr.full_name+(dr.phone?" — "+dr.phone:""))+'</option>').join("");
+    const statusOptions=Object.keys(deliveryStatusLabels).map(s=>'<option value="'+s+'" '+(d.status===s?'selected':'')+'>'+deliveryStatusLabels[s]+'</option>').join("");
+    const customer=order.customer_name||"Cliente";
+    return '<tr><td><strong>'+escapeHTML(String(d.id).slice(0,8).toUpperCase())+'</strong><br>'+escapeHTML(customer)+(order.customer_phone?'<br>'+escapeHTML(order.customer_phone):'')+'</td><td>'+escapeHTML(d.pickup_address||store.address||"—")+'</td><td>'+escapeHTML(d.delivery_address||order.delivery_address||"—")+'</td><td><select id="deliveryDriver_'+escapeHTML(d.id)+'" style="min-width:150px;padding:8px">'+driverOptions+'</select></td><td><input id="deliveryPrice_'+escapeHTML(d.id)+'" type="number" min="0" step="0.01" value="'+Number(d.price||0)+'" style="width:110px;padding:8px"></td><td><select id="deliveryStatus_'+escapeHTML(d.id)+'" style="min-width:145px;padding:8px">'+statusOptions+'</select></td><td><button class="small-button" onclick="saveDelivery(\''+escapeHTML(d.id)+'\')">Guardar</button></td></tr>';
+   }).join("")+'</tbody></table></div>';
+  if(!drivers.length)message.textContent+=" Atenção: ainda não há estafetas aprovados; aprove um condutor em Serviços > ALCAN MOTO para poder atribuí-lo.";
+ }catch(error){
+  message.className="error";
+  message.textContent="Não foi possível carregar as entregas: "+error.message;
+ }
+}
+
+async function createDeliveryFromOrder(){
+ const select=document.getElementById("deliveryOrderSelect");
+ const message=document.getElementById("deliveriesMessage");
+ const orderId=select?.value;
+ if(!orderId){if(message)message.textContent="Selecione uma encomenda.";return;}
+ if(!confirm("Criar uma entrega para esta encomenda?"))return;
+ try{
+  const {data:order,error:orderError}=await db.from("orders").select("id,store_id,delivery_address,status").eq("id",orderId).single();
+  if(orderError)throw orderError;
+  if(!order.delivery_address)throw new Error("Esta encomenda não tem morada de entrega.");
+  const {data:store,error:storeError}=await db.from("stores").select("address").eq("id",order.store_id).maybeSingle();
+  if(storeError)throw storeError;
+  const {error}=await db.from("deliveries").insert({
+   order_id:order.id,
+   pickup_address:store?.address||"Morada da loja por confirmar",
+   delivery_address:order.delivery_address,
+   price:0,
+   status:"pending"
+  });
+  if(error)throw error;
+  if(message){message.className="muted";message.textContent="Entrega criada com sucesso. Atribua um estafeta e defina o valor.";}
+  await loadDeliveries();
+ }catch(error){
+  if(message){message.className="error";message.textContent="Não foi possível criar a entrega: "+error.message;}
+ }
+}
+
+async function saveDelivery(id){
+ const message=document.getElementById("deliveriesMessage");
+ const driverId=document.getElementById("deliveryDriver_"+id)?.value||null;
+ const price=Number(document.getElementById("deliveryPrice_"+id)?.value);
+ const status=document.getElementById("deliveryStatus_"+id)?.value;
+ if(!Number.isFinite(price)||price<0){if(message){message.className="error";message.textContent="Introduza um valor válido para a entrega.";}return;}
+ if(!deliveryStatusLabels[status])return;
+ try{
+  const {error}=await db.from("deliveries").update({driver_id:driverId,price,status}).eq("id",id);
+  if(error)throw error;
+  if(message){message.className="muted";message.textContent="Entrega atualizada com sucesso.";}
+  await loadDeliveries();
+ }catch(error){
+  if(message){message.className="error";message.textContent="Não foi possível guardar a entrega: "+error.message;}
  }
 }
 

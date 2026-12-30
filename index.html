@@ -1,0 +1,410 @@
+
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ALCAN CEO | ALCAN EXPRESS</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#f2f5fa;color:#172033}
+button,input{font:inherit}
+button{border:0;border-radius:8px;padding:12px 16px;background:#1455a0;color:white;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:hover{opacity:.9}
+.login{max-width:400px;margin:9vh auto;background:white;padding:30px;border-radius:16px;box-shadow:0 8px 30px #0001}
+h1{color:#123c75;margin-top:0}
+input{width:100%;padding:13px;margin:9px 0;border:1px solid #d8deea;border-radius:8px}
+.error{color:#c62828;font-size:14px}
+.success{color:#16834a;font-size:14px}
+.muted{color:#718096}
+#app{display:none}
+header{background:#102d52;color:white;padding:18px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+header strong{font-size:20px}
+.layout{display:flex;min-height:calc(100vh - 65px)}
+nav{width:230px;flex-shrink:0;background:#173b68;padding:15px}
+nav button{display:block;width:100%;text-align:left;margin:4px 0;background:transparent}
+nav button.active,nav button:hover{background:#ffffff25}
+main{padding:25px;flex:1;min-width:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:15px}
+.card{background:white;padding:20px;border-radius:12px;box-shadow:0 3px 12px #00008}
+.card small{color:#68758a}
+.card h2{margin:12px 0 0;color:#1455a0;font-size:28px}
+.panel{background:white;padding:20px;border-radius:12px;margin-top:18px;overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin-top:12px}
+td,th{padding:12px;text-align:left;border-bottom:1px solid #e7eaf0;font-size:13px;max-width:280px;overflow-wrap:anywhere}
+th{background:#f5f7fb;color:#34445c}
+.badge{padding:5px 9px;border-radius:20px;background:#e7effb;color:#1455a0}
+.top-actions{display:flex;gap:10px;flex-wrap:wrap;margin:15px 0}
+.small-button{padding:9px 12px}
+@media(max-width:700px){
+.layout{display:block}
+nav{width:100%;display:flex;overflow-x:auto}
+nav button{white-space:nowrap;width:auto}
+main{padding:15px}
+header{padding:15px;flex-wrap:wrap}
+}
+</style>
+</head>
+
+<body>
+
+<section class="login" id="login">
+<h1>ALCAN CEO</h1>
+<p class="muted">Painel privado de administração</p>
+
+<form id="loginForm">
+<input id="email" type="email" placeholder="E-mail" autocomplete="username" required>
+<input id="password" type="password" placeholder="Palavra-passe" autocomplete="current-password" required>
+<button id="loginButton" type="submit" style="width:100%">Entrar no painel</button>
+</form>
+
+<p id="loginError" class="error"></p>
+</section>
+
+<div id="app">
+<header>
+<strong>ALCAN EXPRESS | CEO</strong>
+<button onclick="logout()">Terminar sessão</button>
+</header>
+
+<div class="layout">
+<nav id="menu">
+<button class="active" data-page="inicio" onclick="showPage('inicio',this)">Visão geral</button>
+<button data-page="merchants" onclick="showPage('merchants',this)">Comerciantes</button>
+<button data-page="stores" onclick="showPage('stores',this)">Lojas</button>
+<button data-page="products" onclick="showPage('products',this)">Produtos</button>
+<button data-page="orders" onclick="showPage('orders',this)">Encomendas</button>
+<button data-page="deliveries" onclick="showPage('deliveries',this)">Entregas</button>
+<button data-page="drivers" onclick="showPage('drivers',this)">ALCAN MOTO</button>
+<button data-page="finance" onclick="showPage('finance',this)">Finanças</button>
+<button data-page="ads" onclick="showPage('ads',this)">Publicidade</button>
+<button data-page="supports" onclick="showPage('supports',this)">Apoiar o programador</button>
+<button data-page="reports" onclick="showPage('reports',this)">Relatórios</button>
+<button data-page="settings" onclick="showPage('settings',this)">Configurações</button>
+</nav>
+
+<main id="content">
+<h1>Visão geral</h1>
+<p class="muted">Resumo da plataforma ALCAN EXPRESS.</p>
+<div class="cards" id="dashboard"></div>
+<div class="panel">
+<h3>Estado da plataforma</h3>
+<p id="status">A carregar informações...</p>
+</div>
+</main>
+</div>
+</div>
+
+<script>
+"use strict";
+
+/* LIGAÇÃO À BASE DE DADOS */
+const SUPABASE_URL = "https://ccjarymdrdqltbywungl.supabase.co";
+const SUPABASE_KEY = "sb_publishable_ts11Tcq5HWLzWJwFSWRecQ_9fxDfgmt";
+
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let currentUser = null;
+let currentPage = "inicio";
+
+const pageConfig = {
+ merchants: ["Comerciantes", "merchants"],
+ stores: ["Lojas", "stores"],
+ products: ["Produtos", "products"],
+ orders: ["Encomendas", "orders"],
+ deliveries: ["Entregas", "deliveries"],
+ drivers: ["Condutores ALCAN MOTO", "drivers"],
+ finance: ["Registos financeiros", "financial_records"],
+ ads: ["Publicidade", "advertisements"],
+ supports: ["Apoios ao programador", "developer_supports"]
+};
+
+/* LOGIN */
+document.getElementById("loginForm").addEventListener("submit", async function(event){
+ event.preventDefault();
+
+ const button = document.getElementById("loginButton");
+ const errorBox = document.getElementById("loginError");
+
+ button.disabled = true;
+ button.textContent = "A verificar...";
+ errorBox.textContent = "";
+
+ try {
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+
+  const {data, error} = await db.auth.signInWithPassword({
+   email: email,
+   password: password
+  });
+
+  if(error) throw error;
+
+  await verifyAdmin(data.user);
+
+ } catch(error) {
+  errorBox.textContent = error.message || "Não foi possível iniciar sessão.";
+ } finally {
+  button.disabled = false;
+  button.textContent = "Entrar no painel";
+ }
+});
+
+/* VERIFICAR SE É SUPERADMINISTRADOR */
+async function verifyAdmin(user){
+ const errorBox = document.getElementById("loginError");
+
+ try {
+  const {data, error} = await db
+   .from("profiles")
+   .select("role")
+   .eq("id", user.id)
+   .single();
+
+  if(error || !data || data.role !== "superadmin"){
+   await db.auth.signOut();
+   currentUser = null;
+   document.getElementById("app").style.display = "none";
+   document.getElementById("login").style.display = "block";
+   errorBox.textContent = "Acesso reservado ao superadministrador.";
+   return;
+  }
+
+  currentUser = user;
+  document.getElementById("login").style.display = "none";
+  document.getElementById("app").style.display = "block";
+  errorBox.textContent = "";
+
+  await showPage("inicio");
+
+ } catch(error) {
+  await db.auth.signOut();
+  errorBox.textContent = "Erro ao verificar as permissões da conta.";
+ }
+}
+
+/* RECUPERAR SESSÃO */
+async function checkSession(){
+ try {
+  const {data, error} = await db.auth.getSession();
+
+  if(error) throw error;
+
+  if(data.session){
+   await verifyAdmin(data.session.user);
+  }
+ } catch(error) {
+  console.error("Erro de sessão:", error.message);
+ }
+}
+
+checkSession();
+
+/* TERMINAR SESSÃO */
+async function logout(){
+ await db.auth.signOut();
+ currentUser = null;
+ location.reload();
+}
+
+/* CONTAR REGISTOS */
+async function countTable(table){
+ try {
+  const {count, error} = await db
+   .from(table)
+   .select("*", {count:"exact", head:true});
+
+  if(error) return "—";
+  return count === null ? 0 : count;
+
+ } catch(error) {
+  return "—";
+ }
+}
+
+/* CARREGAR PAINEL INICIAL */
+async function loadDashboard(){
+ const dashboard = document.getElementById("dashboard");
+ const status = document.getElementById("status");
+
+ if(!dashboard || !status) return;
+
+ dashboard.innerHTML = "<p>A consultar a base de dados...</p>";
+
+ const tables = [
+  ["Comerciantes", "merchants"],
+  ["Lojas", "stores"],
+  ["Produtos", "products"],
+  ["Encomendas", "orders"],
+  ["Entregas", "deliveries"],
+  ["Condutores", "drivers"]
+ ];
+
+ const results = await Promise.all(
+  tables.map(item => countTable(item[1]))
+ );
+
+ dashboard.innerHTML = tables.map((item, index) => `
+  <div class="card">
+   <small>${escapeHTML(item[0])}</small>
+   <h2>${escapeHTML(results[index])}</h2>
+  </div>
+ `).join("");
+
+ status.textContent = "Consulta concluída. Os números dependem das permissões da base de dados.";
+}
+
+/* NAVEGAÇÃO */
+async function showPage(page, button){
+ currentPage = page;
+
+ document.querySelectorAll("#menu button").forEach(item => {
+  item.classList.toggle("active", item.dataset.page === page);
+ });
+
+ const content = document.getElementById("content");
+
+ if(page === "inicio"){
+  content.innerHTML = `
+   <h1>Visão geral</h1>
+   <p class="muted">Resumo da plataforma ALCAN EXPRESS.</p>
+   <div class="top-actions">
+    <button class="small-button" onclick="showPage('inicio')">Atualizar painel</button>
+   </div>
+   <div class="cards" id="dashboard"></div>
+   <div class="panel">
+    <h3>Estado da plataforma</h3>
+    <p id="status">A carregar informações...</p>
+   </div>
+  `;
+  await loadDashboard();
+  return;
+ }
+
+ if(page === "reports"){
+  content.innerHTML = `
+   <h1>Relatórios</h1>
+   <div class="panel">
+    <p>O módulo de relatórios será ligado aos dados financeiros e operacionais numa próxima etapa.</p>
+    <p class="muted">Moeda oficial da plataforma: Kwanza (Kz).</p>
+   </div>
+  `;
+  return;
+ }
+
+ if(page === "settings"){
+  content.innerHTML = `
+   <h1>Configurações</h1>
+   <div class="panel">
+    <h3>Conta do superadministrador</h3>
+    <p>${escapeHTML(currentUser ? currentUser.email : "")}</p>
+    <p>Moeda oficial: Kwanza (Kz)</p>
+    <p class="muted">Apenas a conta autorizada pode aceder a este painel.</p>
+   </div>
+  `;
+  return;
+ }
+
+ const config = pageConfig[page];
+ if(!config) return;
+
+ content.innerHTML = `
+  <h1>${escapeHTML(config[0])}</h1>
+  <div class="top-actions">
+   <button class="small-button" onclick="showPage('${page}')">Atualizar lista</button>
+  </div>
+  <div class="panel">
+   <p id="tableMessage">A carregar registos...</p>
+   <div id="tableArea"></div>
+  </div>
+ `;
+
+ await loadTable(config[1]);
+}
+
+/* CONSULTAR TABELAS */
+async function loadTable(table){
+ const area = document.getElementById("tableArea");
+ const message = document.getElementById("tableMessage");
+
+ if(!area || !message) return;
+
+ try {
+  const {data, error} = await db
+   .from(table)
+   .select("*")
+   .limit(50);
+
+  if(error){
+   message.className = "error";
+   message.textContent = "Não foi possível consultar os registos. Verifica as permissões da base de dados.";
+   return;
+  }
+
+  if(!data || data.length === 0){
+   message.className = "muted";
+   message.textContent = "Ainda não existem registos nesta secção.";
+   area.innerHTML = "";
+   return;
+  }
+
+  const columns = Object.keys(data[0]);
+
+  let html = "<table><thead><tr>";
+
+  columns.forEach(column => {
+   html += "<th>" + escapeHTML(column) + "</th>";
+  });
+
+  html += "</tr></thead><tbody>";
+
+  data.forEach(row => {
+   html += "<tr>";
+
+   columns.forEach(column => {
+    html += "<td>" + escapeHTML(formatValue(row[column])) + "</td>";
+   });
+
+   html += "</tr>";
+  });
+
+  html += "</tbody></table>";
+
+  area.innerHTML = html;
+  message.className = "muted";
+  message.textContent = "A mostrar até 50 registos.";
+
+ } catch(error) {
+  message.className = "error";
+  message.textContent = "Ocorreu um erro ao carregar os dados.";
+  console.error(error);
+ }
+}
+
+/* PROTEGER TEXTO APRESENTADO */
+function escapeHTML(value){
+ return String(value ?? "").replace(/[&<>"']/g, function(character){
+  return {
+   "&": "&amp;",
+   "<": "&lt;",
+   ">": "&gt;",
+   '"': "&quot;",
+   "'": "&#39;"
+  }[character];
+ });
+}
+
+/* FORMATAR VALORES */
+function formatValue(value){
+ if(value === null || value === undefined) return "—";
+ if(typeof value === "object") return JSON.stringify(value);
+ return String(value);
+}
+</script>
+
+</body>
+</html>

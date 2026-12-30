@@ -473,7 +473,7 @@ async function loadOrders(){
  area.innerHTML = "";
  try {
   const [ordersResult,storesResult,profilesResult] = await Promise.all([
-   db.from("orders").select("id,customer_id,store_id,total_amount,currency,status,delivery_address,created_at").order("created_at",{ascending:false}).limit(200),
+   db.from("orders").select("id,customer_id,customer_name,customer_phone,store_id,total_amount,currency,status,delivery_address,created_at").order("created_at",{ascending:false}).limit(200),
    db.from("stores").select("id,name"),
    db.from("profiles").select("id,full_name,phone")
   ]);
@@ -487,6 +487,15 @@ async function loadOrders(){
    message.textContent = "Ainda não existem encomendas registadas.";
    return;
   }
+  const itemsResult = await db.from("order_items")
+   .select("order_id,product_name,unit_price,quantity,line_total")
+   .in("order_id",orders.map(order => order.id));
+  if(itemsResult.error) throw itemsResult.error;
+  const itemsByOrder = {};
+  (itemsResult.data || []).forEach(item => {
+   if(!itemsByOrder[item.order_id]) itemsByOrder[item.order_id] = [];
+   itemsByOrder[item.order_id].push(item);
+  });
   message.textContent = "Foram encontradas " + orders.length + " encomenda(s).";
   let html = '<div style="overflow-x:auto"><table><thead><tr><th>Encomenda</th><th>Cliente</th><th>Loja</th><th>Valor</th><th>Morada de entrega</th><th>Data</th><th>Estado / Alterar</th></tr></thead><tbody>';
   orders.forEach(order => {
@@ -498,6 +507,16 @@ async function loadOrders(){
     '<option value="' + status + '"' + (currentStatus === status || (currentStatus === "completed" && status === "delivered") ? " selected" : "") + '>' + orderStatusLabels[status] + '</option>'
    ).join("");
    html += '<tr><td><strong>#' + escapeHTML(String(order.id).slice(0,8).toUpperCase()) + '</strong></td><td>' + escapeHTML(customerName) + '<br><small>' + escapeHTML(order.customer_phone || customer.phone || "Sem telefone") + '</small></td><td>' + escapeHTML(storeNames[order.store_id] || "Loja não identificada") + '</td><td><strong>' + escapeHTML(Number(order.total_amount || 0).toLocaleString("pt-PT")) + ' ' + escapeHTML(order.currency || "Kz") + '</strong></td><td>' + escapeHTML(order.delivery_address || "Não indicada") + '</td><td>' + escapeHTML(date) + '</td><td><select aria-label="Estado da encomenda" style="min-width:145px;padding:9px;border:1px solid #d8deea;border-radius:8px" onchange="updateOrderStatus(\'' + escapeHTML(order.id) + '\',this.value)">' + options + '</select></td></tr>';
+   const items = itemsByOrder[order.id] || [];
+   const itemsHTML = items.length
+    ? '<ul style="margin:6px 0;padding-left:20px">' + items.map(item =>
+       '<li style="margin:4px 0">' + escapeHTML(item.product_name || "Produto") +
+       ' — ' + escapeHTML(item.quantity ?? 0) + ' × ' +
+       escapeHTML(Number(item.unit_price || 0).toLocaleString("pt-PT")) + ' Kz' +
+       ' = <strong>' + escapeHTML(Number(item.line_total || 0).toLocaleString("pt-PT")) + ' Kz</strong></li>'
+      ).join("") + '</ul>'
+    : '<span class="muted">Sem artigos associados a esta encomenda.</span>';
+   html += '<tr><td colspan="7" style="background:#fafbfd;padding:10px 14px"><strong>Produtos encomendados:</strong>' + itemsHTML + '</td></tr>';
   });
   html += "</tbody></table></div>";
   area.innerHTML = html;
@@ -506,7 +525,6 @@ async function loadOrders(){
   message.textContent = "Erro ao carregar encomendas: " + error.message;
  }
 }
-
 async function updateOrderStatus(id,newStatus){
  if(!currentUser){
   alert("A sessão expirou. Inicie sessão novamente.");

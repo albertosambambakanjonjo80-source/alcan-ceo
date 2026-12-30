@@ -489,6 +489,15 @@ async function showPage(page){
     <p id="driversFilterCount" class="muted"></p>
     <p id="driversMessage" class="muted">A carregar condutores...</p>
     <div id="driversTableArea"></div>
+   <div class="panel">
+    <h2>Viagens ALCAN MOTO</h2>
+    <p class="muted">Atribua condutores aprovados, defina o valor e a comissão e acompanhe as viagens solicitadas.</p>
+    <div class="top-actions" style="align-items:center;flex-wrap:wrap">
+     <button onclick="loadMotoTrips()">Atualizar viagens</button>
+     <select id="motoTripStatusFilter" onchange="filterMotoTrips()" style="min-width:170px;padding:11px;border:1px solid #d8deea;border-radius:8px"><option value="">Todos os estados</option><option value="pending">Pendentes</option><option value="accepted">Aceites</option><option value="in_progress">Em andamento</option><option value="completed">Concluídas</option><option value="cancelled">Canceladas</option></select>
+    </div>
+    <p id="motoTripsMessage" class="muted">A carregar viagens...</p><div id="motoTripsTableArea"></div>
+   </div>
    </div>`;
   await loadDrivers();
   return;
@@ -962,6 +971,58 @@ async function saveDriverStatus(id){
   if(message){message.className="muted";message.textContent="Estado do condutor atualizado para "+driverStatusLabels[status]+".";}
   await loadDrivers();
  }catch(error){if(message){message.className="error";message.textContent="Não foi possível atualizar o condutor: "+error.message;}}
+}
+
+/* GESTÃO DE VIAGENS ALCAN MOTO */
+const motoTripStatusLabels={pending:"Pendente",accepted:"Aceite",in_progress:"Em andamento",completed:"Concluída",cancelled:"Cancelada"};
+let motoTripCache=[];
+let motoApprovedDrivers=[];
+async function loadMotoTrips(){
+ const area=document.getElementById("motoTripsTableArea"),message=document.getElementById("motoTripsMessage");
+ if(!area||!message)return;
+ message.className="muted";message.textContent="A carregar viagens ALCAN MOTO...";area.innerHTML="";
+ try{
+  const [tripsResult,driversResult,profilesResult]=await Promise.all([
+   db.from("moto_trips").select("*").order("created_at",{ascending:false}).limit(300),
+   db.from("drivers").select("user_id,full_name,phone").eq("status","approved").order("full_name"),
+   db.from("profiles").select("id,full_name,phone").limit(500)
+  ]);
+  if(tripsResult.error)throw tripsResult.error;
+  if(driversResult.error)throw driversResult.error;
+  const trips=tripsResult.data||[],drivers=driversResult.data||[],profiles=profilesResult.error?[]:(profilesResult.data||[]);
+  motoApprovedDrivers=drivers;
+  const passengerMap=Object.fromEntries(profiles.map(p=>[p.id,p]));
+  motoTripCache=trips.map(t=>({...t,passengerLabel:passengerMap[t.passenger_id]?.full_name||("Cliente "+String(t.passenger_id||"").slice(0,8)),passengerPhone:passengerMap[t.passenger_id]?.phone||""}));
+  if(!trips.length){message.textContent="Ainda não existem viagens solicitadas na ALCAN MOTO.";return;}
+  message.textContent="Foram encontradas "+trips.length+" viagem(ns).";
+  filterMotoTrips();
+  if(!drivers.length)message.textContent+=" Não há condutores aprovados para atribuição.";
+ }catch(error){message.className="error";message.textContent="Não foi possível carregar viagens: "+error.message;}
+}
+function filterMotoTrips(){
+ const area=document.getElementById("motoTripsTableArea"),status=document.getElementById("motoTripStatusFilter")?.value||"";
+ if(!area)return;
+ const rows=motoTripCache.filter(t=>!status||t.status===status);
+ if(!rows.length){area.innerHTML='<p class="muted">Não há viagens neste estado.</p>';return;}
+ area.innerHTML='<div style="overflow-x:auto"><table><thead><tr><th>Passageiro</th><th>Partida e destino</th><th>Condutor</th><th>Distância</th><th>Preço (Kz)</th><th>Comissão (Kz)</th><th>Estado</th><th>Ação</th></tr></thead><tbody>'+rows.map(t=>{
+  const driverOptions='<option value="">Por atribuir</option>'+motoApprovedDrivers.map(d=>'<option value="'+escapeHTML(d.user_id)+'" '+(t.driver_id===d.user_id?'selected':'')+'>'+escapeHTML(d.full_name)+(d.phone?' — '+escapeHTML(d.phone):'')+'</option>').join("");
+  const statusOptions=Object.keys(motoTripStatusLabels).map(st=>'<option value="'+st+'" '+(t.status===st?'selected':'')+'>'+motoTripStatusLabels[st]+'</option>').join("");
+  const distance=t.distance_km==null?"—":escapeHTML(String(t.distance_km))+" km";
+  return '<tr><td><strong>'+escapeHTML(t.passengerLabel)+'</strong><br><small>'+escapeHTML(t.passengerPhone||"")+'</small></td><td><strong>De:</strong> '+escapeHTML(t.pickup_address)+'<br><strong>Para:</strong> '+escapeHTML(t.destination_address)+'</td><td><select id="motoDriver_'+escapeHTML(t.id)+'" style="min-width:150px;padding:8px">'+driverOptions+'</select></td><td>'+distance+'</td><td><input id="motoPrice_'+escapeHTML(t.id)+'" type="number" min="0" step="0.01" value="'+Number(t.price||0)+'" style="width:105px;padding:8px"></td><td><input id="motoCommission_'+escapeHTML(t.id)+'" type="number" min="0" step="0.01" value="'+Number(t.commission||0)+'" style="width:105px;padding:8px"></td><td><select id="motoStatus_'+escapeHTML(t.id)+'" style="min-width:135px;padding:8px">'+statusOptions+'</select></td><td><button class="small-button" onclick="saveMotoTrip(\''+escapeHTML(t.id)+'\')">Guardar</button></td></tr>';
+ }).join("")+'</tbody></table></div>';
+}
+async function saveMotoTrip(id){
+ const message=document.getElementById("motoTripsMessage"),driverId=document.getElementById("motoDriver_"+id)?.value||null;
+ const price=Number(document.getElementById("motoPrice_"+id)?.value),commission=Number(document.getElementById("motoCommission_"+id)?.value),status=document.getElementById("motoStatus_"+id)?.value;
+ if(!Number.isFinite(price)||price<0||!Number.isFinite(commission)||commission<0){if(message){message.className="error";message.textContent="Preço e comissão devem ser valores iguais ou superiores a zero.";}return;}
+ if(!motoTripStatusLabels[status])return;
+ if(["accepted","in_progress","completed"].includes(status)&&!driverId){if(message){message.className="error";message.textContent="Atribua um condutor aprovado antes de avançar esta viagem.";}return;}
+ try{
+  const {error}=await db.from("moto_trips").update({driver_id:driverId,price,commission,status}).eq("id",id);
+  if(error)throw error;
+  if(message){message.className="muted";message.textContent="Viagem atualizada com sucesso.";}
+  await loadMotoTrips();
+ }catch(error){if(message){message.className="error";message.textContent="Não foi possível guardar a viagem: "+error.message;}}
 }
 
 /* GESTÃO DE ENTREGAS */

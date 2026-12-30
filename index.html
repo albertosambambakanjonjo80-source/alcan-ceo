@@ -1567,14 +1567,14 @@ function exportReportsCSV(){
  const moneyRows=[
   ["Resumo","", "", "Encomendas recebidas", "", reportOrdersCache.length,"unidades"],
   ["Resumo","", "", "Encomendas entregues", "", reportOrdersCache.filter(o=>o.status==="delivered"||o.status==="completed").length,"unidades"],
-  ["Resumo","", "", "Vendas concluídas", "", reportOrdersCache.filter(o=>o.status==="delivered"||o.status==="completed").reduce((n,o)=>n+Number(o.total_amount||0),0),"Kz"],
-  ["Resumo","", "", "Entradas financeiras", "", reportFinanceCache.filter(m=>m.record_type==="income").reduce((n,m)=>n+Number(m.amount||0),0),"Kz"],
-  ["Resumo","", "", "Saídas financeiras", "", reportFinanceCache.filter(m=>m.record_type==="expense").reduce((n,m)=>n+Number(m.amount||0),0),"Kz"]
+  ["Resumo","", "", "Vendas concluídas", "", moneyFormatter.format(reportOrdersCache.filter(o=>o.status==="delivered"||o.status==="completed").reduce((n,o)=>n+Number(o.total_amount||0),0)),"Kz"],
+  ["Resumo","", "", "Entradas financeiras", "", moneyFormatter.format(reportFinanceCache.filter(m=>m.record_type==="income").reduce((n,m)=>n+Number(m.amount||0),0)),"Kz"],
+  ["Resumo","", "", "Saídas financeiras", "", moneyFormatter.format(reportFinanceCache.filter(m=>m.record_type==="expense").reduce((n,m)=>n+Number(m.amount||0),0)),"Kz"]
  ];
  rows.push(...moneyRows);
  const statusLabels={pending:"Pendente",confirmed:"Confirmada",preparing:"Em preparação",shipped:"Enviada",delivered:"Entregue",completed:"Concluída",cancelled:"Cancelada"};
- reportOrdersCache.forEach(o=>rows.push(["Encomenda",o.created_at?new Date(o.created_at).toLocaleString("pt-PT"):"",String(o.id||""),"Encomenda",statusLabels[o.status]||o.status||"",Number(o.total_amount||0),o.currency||"Kz"]));
- reportFinanceCache.forEach(m=>rows.push(["Finanças",m.created_at?new Date(m.created_at).toLocaleString("pt-PT"):"","",m.description||"Movimento",m.record_type==="income"?"Entrada":m.record_type==="expense"?"Saída":m.record_type,Number(m.amount||0),"Kz"]));
+ reportOrdersCache.forEach(o=>rows.push(["Encomenda",o.created_at?new Date(o.created_at).toLocaleString("pt-PT"):"",String(o.id||""),"Encomenda",statusLabels[o.status]||o.status||"",moneyFormatter.format(Number(o.total_amount||0)),o.currency||"Kz"]));
+ reportFinanceCache.forEach(m=>rows.push(["Finanças",m.created_at?new Date(m.created_at).toLocaleString("pt-PT"):"","",m.description||"Movimento",m.record_type==="income"?"Entrada":m.record_type==="expense"?"Saída":m.record_type,moneyFormatter.format(Number(m.amount||0)),"Kz"]));
  reportStockCache.forEach(p=>rows.push(["Stock","","",p.name||"Produto","Stock disponível",Number(p.stock||0),"unidades"]));
  const csv=rows.map(row=>row.map(value=>'"'+String(value??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");
  const blob=new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8;"});

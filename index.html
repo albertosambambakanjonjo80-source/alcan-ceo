@@ -1383,7 +1383,7 @@ async function loadStores(){
    const action = status === "approved"
     ? '<button class="small-button" style="background:#9b3b36" onclick="changeStoreStatus(\'' + escapeHTML(s.id) + '\',\'suspended\')">Suspender</button>'
     : '<button class="small-button" style="background:#16834a" onclick="changeStoreStatus(\'' + escapeHTML(s.id) + '\',\'approved\')">Aprovar loja</button>';
-   html += '<tr><td><strong>' + escapeHTML(name) + '</strong><br><small>' + escapeHTML(s.description || "") + '</small></td><td>' + escapeHTML(merchantNames[merchantId] || merchantId || "—") + '</td><td>' + escapeHTML(merchantPhones[merchantId] || "—") + '</td><td>' + escapeHTML(s.address || "—") + '</td><td>' + escapeHTML(status === "active" || status === "approved" ? "Ativa" : status === "inactive" ? "Inativa" : status) + '</td><td>' + action + '</td></tr>';
+   html += '<tr><td><strong>' + escapeHTML(name) + '</strong><br><small>' + escapeHTML(s.description || "") + '</small></td><td>' + escapeHTML(merchantNames[merchantId] || merchantId || "—") + '</td><td>' + escapeHTML(s.phone || merchantPhones[merchantId] || "—") + '</td><td>' + escapeHTML(s.address || "—") + '</td><td>' + escapeHTML(status === "active" || status === "approved" ? "Ativa" : status === "inactive" ? "Inativa" : status) + '</td><td>' + action + '</td></tr>';
   });
   html += "</tbody></table>";
   area.innerHTML = html;
@@ -1412,6 +1412,7 @@ async function createStore(event){
  const record = {
   merchant_id: document.getElementById("storeMerchant").value,
   name: document.getElementById("storeName").value.trim(),
+  phone: document.getElementById("storePhone").value.trim() || null,
   address: document.getElementById("storeAddress").value.trim(),
   description: document.getElementById("storeDescription").value.trim(),
   status: "pending"

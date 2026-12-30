@@ -166,6 +166,8 @@ header{padding:15px;flex-wrap:wrap}
 </div>
 
 <script>
+const moneyFormatter = new Intl.NumberFormat("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2});
+function formatMoney(value,currency="Kz"){return moneyFormatter.format(Number(value||0))+" "+currency;}
 "use strict";
 
 const SUPABASE_URL = "https://ccjarymdrdqltbywungl.supabase.co";
@@ -426,6 +428,7 @@ async function showPage(page){
    <h1>Gestão de publicidade</h1>
    <p class="muted">Analise anúncios, aprove ou suspenda campanhas e defina o período de exibição.</p>
    <div class="top-actions"><button onclick="loadAdvertisements()">Atualizar publicidade</button></div>
+   <div class="panel"><strong>Preço atual por publicidade: <span id="adsCurrentPrice">A carregar...</span></strong><p class="muted">O preço é definido pelo superadministrador nas Configurações.</p></div>
    <div class="cards" id="adsSummary"></div>
    <div class="panel">
     <div class="top-actions" style="align-items:center;flex-wrap:wrap">
@@ -448,7 +451,15 @@ async function showPage(page){
     <h3>Conta do superadministrador</h3>
     <p>${escapeHTML(currentUser?.email)}</p>
     <p>Moeda oficial: Kwanza (Kz)</p>
+   </div>
+   <div class="panel">
+    <h3>Preço da publicidade</h3>
+    <p class="muted">Defina quanto custa cada anúncio durante o período de promoção. Pode alterar este valor sempre que necessário.</p>
+    <label>Preço por publicidade (Kz)<input id="advertisementPriceInput" type="number" min="0" step="0.01" value="100" style="display:block;max-width:260px;width:100%;padding:10px;margin-top:6px"></label>
+    <p id="advertisementPriceMessage" class="muted">A carregar preço...</p>
+    <button onclick="saveAdvertisementPrice()">Guardar preço</button>
    </div>`;
+  await loadAdvertisementPrice();
   return;
  }
 
@@ -658,6 +669,38 @@ async function showPage(page){
  await loadTable(config[1]);
 }
 
+/* PREÇO GLOBAL DA PUBLICIDADE */
+let advertisementPriceKz=100;
+async function loadAdvertisementPrice(){
+ const message=document.getElementById("advertisementPriceMessage");
+ try{
+  const {data,error}=await db.from("platform_settings").select("setting_value").eq("setting_name","advertisement_price_kz").maybeSingle();
+  if(error)throw error;
+  advertisementPriceKz=Number(data?.setting_value?.amount??100);
+  const input=document.getElementById("advertisementPriceInput");
+  if(input)input.value=String(advertisementPriceKz);
+  const display=document.getElementById("adsCurrentPrice");
+  if(display)display.textContent=formatMoney(advertisementPriceKz);
+  if(message){message.className="muted";message.textContent="Preço atual: "+formatMoney(advertisementPriceKz);}
+ }catch(error){
+  if(message){message.className="error";message.textContent="Não foi possível carregar o preço: "+error.message;}
+  const display=document.getElementById("adsCurrentPrice");if(display)display.textContent="Indisponível";
+ }
+}
+async function saveAdvertisementPrice(){
+ const input=document.getElementById("advertisementPriceInput");
+ const message=document.getElementById("advertisementPriceMessage");
+ const value=Number(input?.value);
+ if(!Number.isFinite(value)||value<0){message.className="error";message.textContent="Introduza um preço válido, igual ou superior a zero.";return;}
+ try{
+  const {error}=await db.from("platform_settings").update({setting_value:{amount:value},updated_at:new Date().toISOString()}).eq("setting_name","advertisement_price_kz");
+  if(error)throw error;
+  advertisementPriceKz=value;
+  message.className="muted";message.textContent="Preço atualizado: "+formatMoney(value);
+  const display=document.getElementById("adsCurrentPrice");if(display)display.textContent=formatMoney(value);
+ }catch(error){message.className="error";message.textContent="Não foi possível guardar o preço: "+error.message;}
+}
+
 /* GESTÃO DE PUBLICIDADE */
 let advertisementCache = [];
 const adStatusLabels = {pending:"Pendente",approved:"Aprovado",rejected:"Rejeitado",suspended:"Suspenso"};
@@ -674,6 +717,7 @@ async function loadAdvertisements(){
  const message=document.getElementById("adsMessage"),list=document.getElementById("adsList"),summary=document.getElementById("adsSummary");
  if(!message||!list||!summary)return;
  message.className="muted";message.textContent="A consultar anúncios...";list.innerHTML="";summary.innerHTML="";
+ await loadAdvertisementPrice();
  try{
   const [adsResult,merchantsResult]=await Promise.all([
    db.from("advertisements").select("id,merchant_id,title,description,image_url,price,status,starts_at,ends_at,created_at").order("created_at",{ascending:false}).limit(200),
@@ -702,7 +746,7 @@ function filterAdvertisements(){
   return '<article class="panel" style="margin:14px 0;border:1px solid #e4eaf2">'+
    '<div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">'+
    (safeImage?'<img src="'+escapeHTML(safeImage)+'" alt="Imagem do anúncio" style="width:120px;height:90px;object-fit:cover;border-radius:9px">':'')+
-   '<div style="flex:1;min-width:190px"><h3 style="margin:0 0 6px">'+escapeHTML(ad.title)+'</h3><p class="muted" style="margin:0">'+escapeHTML(ad.merchant_name)+'</p><p>'+escapeHTML(ad.description||"Sem descrição")+'</p><strong>'+Number(ad.price||0).toLocaleString("pt-PT")+' Kz</strong></div>'+
+   '<div style="flex:1;min-width:190px"><h3 style="margin:0 0 6px">'+escapeHTML(ad.title)+'</h3><p class="muted" style="margin:0">'+escapeHTML(ad.merchant_name)+'</p><p>'+escapeHTML(ad.description||"Sem descrição")+'</p><strong>'+formatMoney(ad.price)+'</strong></div>'+
    '</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:14px">'+
    '<label>Estado<select id="ad-status-'+ad.id+'" style="display:block;width:100%;padding:10px;border:1px solid #d8deea;border-radius:8px">'+options+'</select></label>'+
    '<label>Início da exibição<input id="ad-start-'+ad.id+'" type="datetime-local" value="'+dateTimeLocalValue(ad.starts_at)+'" style="display:block;width:100%;padding:9px;border:1px solid #d8deea;border-radius:8px"></label>'+
@@ -783,14 +827,14 @@ async function loadOrders(){
    const customerPhone = order.customer_phone || customer.phone || "Sem telefone";
    const storeName = storeNames[order.store_id] || "Loja não identificada";
    const searchText = [String(order.id).slice(0,8),customerName,customerPhone,storeName,order.delivery_address||""].join(" ");
-   html += '<tr data-order-row data-order-status="' + escapeHTML(currentStatus==="completed"?"delivered":currentStatus) + '" data-order-search="' + escapeHTML(searchText.toLocaleLowerCase("pt-PT")) + '"><td><strong>#' + escapeHTML(String(order.id).slice(0,8).toUpperCase()) + '</strong></td><td>' + escapeHTML(customerName) + '<br><small>' + escapeHTML(customerPhone) + '</small></td><td>' + escapeHTML(storeName) + '</td><td><strong>' + escapeHTML(Number(order.total_amount || 0).toLocaleString("pt-PT")) + ' ' + escapeHTML(order.currency || "Kz") + '</strong></td><td>' + escapeHTML(order.delivery_address || "Não indicada") + '</td><td>' + escapeHTML(date) + '</td><td><select aria-label="Estado da encomenda" style="min-width:145px;padding:9px;border:1px solid #d8deea;border-radius:8px" onchange="updateOrderStatus(\'' + escapeHTML(order.id) + '\',this.value)">' + options + '</select></td></tr>';
+   html += '<tr data-order-row data-order-status="' + escapeHTML(currentStatus==="completed"?"delivered":currentStatus) + '" data-order-search="' + escapeHTML(searchText.toLocaleLowerCase("pt-PT")) + '"><td><strong>#' + escapeHTML(String(order.id).slice(0,8).toUpperCase()) + '</strong></td><td>' + escapeHTML(customerName) + '<br><small>' + escapeHTML(customerPhone) + '</small></td><td>' + escapeHTML(storeName) + '</td><td><strong>' + escapeHTML(formatMoney(order.total_amount,order.currency||"Kz")) + '</strong></td><td>' + escapeHTML(order.delivery_address || "Não indicada") + '</td><td>' + escapeHTML(date) + '</td><td><select aria-label="Estado da encomenda" style="min-width:145px;padding:9px;border:1px solid #d8deea;border-radius:8px" onchange="updateOrderStatus(\'' + escapeHTML(order.id) + '\',this.value)">' + options + '</select></td></tr>';
    const items = itemsByOrder[order.id] || [];
    const itemsHTML = items.length
     ? '<ul style="margin:6px 0;padding-left:20px">' + items.map(item =>
        '<li style="margin:4px 0">' + escapeHTML(item.product_name || "Produto") +
        ' — ' + escapeHTML(item.quantity ?? 0) + ' × ' +
-       escapeHTML(Number(item.unit_price || 0).toLocaleString("pt-PT")) + ' Kz' +
-       ' = <strong>' + escapeHTML(Number(item.line_total || 0).toLocaleString("pt-PT")) + ' Kz</strong></li>'
+       escapeHTML(formatMoney(item.unit_price)) +
+       ' = <strong>' + escapeHTML(formatMoney(item.line_total)) + '</strong></li>'
       ).join("") + '</ul>'
     : '<span class="muted">Sem artigos associados a esta encomenda.</span>';
    html += '<tr data-order-items-row style="background:#fafbfd"><td colspan="7" style="padding:10px 14px"><strong>Produtos encomendados:</strong>' + itemsHTML + '</td></tr>';
@@ -940,7 +984,7 @@ async function loadDeliveries(){
    orderSelect.innerHTML='<option value="">Selecione uma encomenda por entregar</option>'+eligible.map(o=>{
     const customer=o.customer_name||"Cliente";
     const ref=String(o.id).slice(0,8).toUpperCase();
-    return '<option value="'+escapeHTML(o.id)+'">'+escapeHTML(ref+" — "+customer+" — "+Number(o.total_amount||0).toLocaleString("pt-PT")+" Kz")+'</option>';
+    return '<option value="'+escapeHTML(o.id)+'">'+escapeHTML(ref+" — "+customer+" — "+formatMoney(o.total_amount,o.currency||"Kz"))+'</option>';
    }).join("");
    if(!eligible.length)orderSelect.innerHTML='<option value="">Não há encomendas disponíveis para criar entrega</option>';
   }
@@ -1051,7 +1095,7 @@ async function loadProducts(){
     (active
      ? '<button class="small-button" style="background:#9b3b36" onclick="changeProductStatus(\'' + escapeHTML(p.id) + '\',false)">Desativar</button>'
      : '<button class="small-button" style="background:#16834a" onclick="changeProductStatus(\'' + escapeHTML(p.id) + '\',true)">Ativar</button>');
-   html += '<tr><td><strong>' + escapeHTML(p.name) + '</strong><br><small>' + escapeHTML(p.description || "") + '</small></td><td>' + escapeHTML(storeNames[p.store_id] || p.store_id || "—") + '</td><td>' + escapeHTML(Number(p.price || 0).toLocaleString("pt-PT")) + ' Kz</td><td>' + escapeHTML(p.stock ?? 0) + '</td><td>' + (active ? "Ativo" : "Inativo") + '</td><td>' + action + '</td></tr>';
+   html += '<tr><td><strong>' + escapeHTML(p.name) + '</strong><br><small>' + escapeHTML(p.description || "") + '</small></td><td>' + escapeHTML(storeNames[p.store_id] || p.store_id || "—") + '</td><td>' + escapeHTML(formatMoney(p.price)) + '</td><td>' + escapeHTML(p.stock ?? 0) + '</td><td>' + (active ? "Ativo" : "Inativo") + '</td><td>' + action + '</td></tr>';
   });
   html += "</tbody></table>";
   area.innerHTML = html;
@@ -1444,7 +1488,7 @@ async function loadFinance(){
   const {data,error}=await db.from("financial_records").select("id,record_type,description,amount,currency,created_at").gte("created_at",start+"T00:00:00").lt("created_at",endDate.toISOString()).order("created_at",{ascending:false}).limit(500);
   if(error)throw error;
   const rows=data||[],income=rows.filter(r=>r.record_type==="income").reduce((s,r)=>s+Number(r.amount||0),0),expense=rows.filter(r=>r.record_type==="expense").reduce((s,r)=>s+Number(r.amount||0),0),balance=income-expense;
-  const money=n=>Number(n).toLocaleString("pt-PT",{minimumFractionDigits:2,maximumFractionDigits:2})+" Kz";
+  const money=formatMoney;
   summary.innerHTML=[["Entradas",money(income)],["Saídas",money(expense)],["Saldo do período",money(balance)],["Movimentos",rows.length]].map(([label,value])=>'<div class="card"><small>'+label+'</small><h2 style="font-size:22px">'+escapeHTML(value)+'</h2></div>').join("");
   if(!rows.length){table.innerHTML='<p class="muted">Ainda não existem movimentos neste período. Registe a primeira entrada ou saída.</p>';}
   else table.innerHTML='<table><thead><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th>Valor</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+escapeHTML(new Date(r.created_at).toLocaleString("pt-PT"))+'</td><td>'+escapeHTML(r.record_type==="income"?"Entrada":"Saída")+'</td><td>'+escapeHTML(r.description||"—")+'</td><td>'+escapeHTML(money(Number(r.amount)))+'</td></tr>').join("")+'</tbody></table>';
@@ -1495,7 +1539,7 @@ async function loadReports(){
   const cancelled=orders.filter(o=>o.status==="cancelled");
   const revenue=delivered.reduce((sum,o)=>sum+Number(o.total_amount||0),0);
   const average=delivered.length?revenue/delivered.length:0;
-  const money=n=>Number(n||0).toLocaleString("pt-PT",{maximumFractionDigits:2})+" Kz";
+  const money=formatMoney;
   const movements=financeResult.data||[];
   const income=movements.filter(m=>m.record_type==="income").reduce((sum,m)=>sum+Number(m.amount||0),0);
   const expenses=movements.filter(m=>m.record_type==="expense").reduce((sum,m)=>sum+Number(m.amount||0),0);

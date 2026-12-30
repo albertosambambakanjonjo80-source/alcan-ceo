@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#102d52">
+<title>ALCAN EXPRESS | Fazer encomenda</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{font-family:Arial,sans-serif;color:#172033;background:#f3f6fb}*{box-sizing:border-box}body{margin:0}header{background:#102d52;color:#fff;padding:22px max(18px,calc((100% - 1100px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px}header strong{font-size:21px}header span{color:#bcd6f5}main{max-width:1100px;margin:28px auto;padding:0 16px}.intro{margin-bottom:22px}.intro h1{margin:0 0 8px;color:#123c75}.muted{color:#68758a}.layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:18px}.panel,.product{background:white;border-radius:14px;padding:18px;box-shadow:0 4px 16px #142b4b0c}.panel h2{margin:0 0 14px;font-size:19px}.products{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}.product h3{margin:8px 0}.product p{font-size:13px;color:#68758a;min-height:32px}.price{font-weight:bold;color:#1455a0}.product button,button{border:0;border-radius:8px;background:#1455a0;color:white;padding:11px 14px;cursor:pointer}.product button{width:100%;margin-top:10px}.product button:disabled{opacity:.4;cursor:not-allowed}label{display:block;font-size:13px;font-weight:bold;margin:12px 0 5px}input,select,textarea{width:100%;padding:12px;border:1px solid #d6deea;border-radius:8px;font:inherit;background:white}.cart-line{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #e8edf4;padding:10px 0;font-size:14px}.cart-line button{padding:4px 9px;background:#a33b3b}.total{display:flex;justify-content:space-between;font-size:18px;font-weight:bold;margin:16px 0}.submit{width:100%;background:#16834a;font-weight:bold}.notice{font-size:13px;margin-top:12px;overflow-wrap:anywhere}.empty{background:white;padding:24px;border-radius:12px;color:#68758a}.hidden{display:none}.store-select{max-width:480px;margin-bottom:15px}@media(max-width:760px){.layout{grid-template-columns:1fr}header{padding:18px}main{margin-top:20px}}
+</style>
+</head>
+<body>
+<header><strong>ALCAN <span>EXPRESS</span></strong><span>Encomendas online</span></header>
+<main>
+<section class="intro"><h1>Faz a tua encomenda</h1><p class="muted">Escolhe uma loja, adiciona produtos ao carrinho e indica onde devemos entregar.</p></section>
+<label for="storeSelect">Escolher loja</label><select id="storeSelect" class="store-select"><option value="">A carregar lojas...</option></select>
+<div class="layout">
+<section class="panel"><h2>Produtos disponíveis</h2><p id="catalogMessage" class="muted">A carregar catálogo...</p><div id="products" class="products"></div></section>
+<aside class="panel"><h2>O teu carrinho</h2><div id="cart"><p class="muted">Ainda não adicionaste produtos.</p></div><div class="total"><span>Total</span><span id="total">0 Kz</span></div>
+<form id="checkoutForm">
+<label for="customerName">Nome completo</label><input id="customerName" required minlength="2" maxlength="100" autocomplete="name">
+<label for="customerPhone">Telefone</label><input id="customerPhone" required minlength="6" maxlength="30" autocomplete="tel" placeholder="+244 ...">
+<label for="deliveryAddress">Endereço de entrega</label><textarea id="deliveryAddress" required minlength="5" maxlength="300" rows="3" placeholder="Bairro, rua, referência..."></textarea>
+<button id="submitOrder" class="submit" type="submit">Confirmar encomenda</button><p id="checkoutMessage" class="notice" aria-live="polite"></p>
+</form></aside>
+</div>
+</main>
+<script>
+"use strict";
+const SUPABASE_URL="https://ccjarymdrdqltbywungl.supabase.co";
+const SUPABASE_KEY="sb_publishable_ts11Tcq5HWLzWJwFSWRecQ_9fxDfgmt";
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+let stores=[],products=[],cart={};
+const $=id=>document.getElementById(id);
+const money=value=>Number(value||0).toLocaleString("pt-PT")+" Kz";
+function escapeHTML(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+async function loadStores(){
+ const {data,error}=await db.from("stores").select("id,name,address").eq("status","approved").order("name");
+ if(error)throw error;
+ stores=data||[];
+ $("storeSelect").innerHTML='<option value="">Seleciona uma loja</option>'+stores.map(s=>'<option value="'+escapeHTML(s.id)+'">'+escapeHTML(s.name)+'</option>').join("");
+ if(!stores.length){$("catalogMessage").textContent="Ainda não há lojas aprovadas disponíveis. Volta mais tarde.";return;}
+ $("storeSelect").value=stores[0].id;
+ await loadProducts();
+}
+async function loadProducts(){
+ const storeId=$("storeSelect").value;cart={};renderCart();
+ if(!storeId){products=[];renderProducts();return;}
+ $("catalogMessage").textContent="A carregar produtos...";
+ const {data,error}=await db.from("products").select("id,name,description,price,stock,image_url").eq("store_id",storeId).eq("active",true).gt("stock",0).order("name");
+ if(error){$("catalogMessage").textContent="Não foi possível carregar os produtos: "+error.message;return;}
+ products=data||[];renderProducts();
+}
+function renderProducts(){
+ const area=$("products");
+ if(!products.length){area.innerHTML="";$("catalogMessage").textContent="Esta loja ainda não tem produtos disponíveis.";return;}
+ $("catalogMessage").textContent=products.length+" produto(s) disponíveis.";
+ area.innerHTML=products.map(p=>'<article class="product"><h3>'+escapeHTML(p.name)+'</h3><p>'+escapeHTML(p.description||"")+'</p><div class="price">'+money(p.price)+'</div><small class="muted">Stock: '+escapeHTML(p.stock)+'</small><button type="button" '+(p.stock<1?'disabled':'')+' onclick="addToCart(\''+p.id+'\')">Adicionar ao carrinho</button></article>').join("");
+}
+function addToCart(id){const p=products.find(x=>x.id===id);if(!p)return;cart[id]=(cart[id]||0)+1;if(cart[id]>p.stock)cart[id]=p.stock;renderCart();}
+function changeQty(id,delta){const p=products.find(x=>x.id===id);if(!p)return;cart[id]=(cart[id]||0)+delta;if(cart[id]<=0)delete cart[id];if(cart[id]>p.stock)cart[id]=p.stock;renderCart();}
+function renderCart(){
+ const entries=Object.entries(cart).filter(([,q])=>q>0);
+ $("cart").innerHTML=entries.length?entries.map(([id,q])=>{const p=products.find(x=>x.id===id);return p?'<div class="cart-line"><span>'+escapeHTML(p.name)+' × '+q+'<br><small>'+money(p.price*q)+'</small></span><span><button type="button" onclick="changeQty(\''+id+'\',-1)">−</button> <button type="button" onclick="changeQty(\''+id+'\',1)">+</button></span></div>':""}).join(""):'<p class="muted">Ainda não adicionaste produtos.</p>';
+ const total=entries.reduce((sum,[id,q])=>{const p=products.find(x=>x.id===id);return sum+(p?p.price*q:0)},0);
+ $("total").textContent=money(total);
+}
+$("storeSelect").addEventListener("change",loadProducts);
+$("checkoutForm").addEventListener("submit",async event=>{
+ event.preventDefault();
+ const storeId=$("storeSelect").value,items=Object.entries(cart).filter(([,q])=>q>0).map(([product_id,quantity])=>({product_id,quantity}));
+ const message=$("checkoutMessage"),button=$("submitOrder");
+ if(!storeId||!items.length){message.textContent="Escolhe uma loja e adiciona pelo menos um produto.";return;}
+ button.disabled=true;button.textContent="A enviar encomenda...";
+ message.textContent="A confirmar disponibilidade e stock...";
+ try{
+  const {data,error}=await db.rpc("create_customer_order",{p_store_id:storeId,p_customer_name:$("customerName").value.trim(),p_customer_phone:$("customerPhone").value.trim(),p_delivery_address:$("deliveryAddress").value.trim(),p_items:items});
+  if(error)throw error;
+  cart={};renderCart();$("checkoutForm").reset();
+  message.textContent="Encomenda recebida com sucesso! Número: "+String(data).slice(0,8).toUpperCase()+". A loja irá entrar em contacto contigo.";
+  await loadProducts();
+ }catch(error){message.textContent="Não foi possível concluir a encomenda: "+error.message;}
+ finally{button.disabled=false;button.textContent="Confirmar encomenda";}
+});
+loadStores().catch(error=>{$("catalogMessage").textContent="Erro ao abrir a loja: "+error.message;});
+</script>
+</body>
+</html>

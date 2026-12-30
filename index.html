@@ -5,7 +5,73 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ALCAN CEO | ALCAN EXPRESS</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2">
+/* GESTÃO DO SERVIÇO MANDAÍ */
+const mandaiStatusLabels = {
+ pending:"Pendente",
+ assigned:"Estafeta designado",
+ collecting:"A recolher",
+ delivering:"Em entrega",
+ completed:"Concluído",
+ cancelled:"Cancelado"
+};
+async function loadMandaiRequests(){
+ const area=document.getElementById("mandaiRequestsArea");
+ const message=document.getElementById("mandaiMessage");
+ if(!area||!message)return;
+ message.className="muted";message.textContent="A carregar pedidos...";area.innerHTML="";
+ try{
+  const [requestsResult,driversResult]=await Promise.all([
+   db.from("mandai_requests").select("*").order("created_at",{ascending:false}).limit(200),
+   db.from("drivers").select("id,full_name,phone,status").eq("status","approved").order("full_name")
+  ]);
+  if(requestsResult.error)throw requestsResult.error;
+  if(driversResult.error)throw driversResult.error;
+  const requests=requestsResult.data||[],drivers=driversResult.data||[];
+  if(!requests.length){message.textContent="Ainda não existem pedidos MANDAÍ.";return;}
+  message.textContent="Foram encontrados "+requests.length+" pedido(s).";
+  const driverOptions='<option value="">Selecionar estafeta</option>'+drivers.map(d=>'<option value="'+escapeHTML(d.id)+'">'+escapeHTML(d.full_name||"Estafeta")+' — '+escapeHTML(d.phone||"Sem telefone")+'</option>').join("");
+  area.innerHTML=requests.map(r=>{
+   const date=r.created_at?new Date(r.created_at).toLocaleString("pt-PT"):"—";
+   const statuses=Object.keys(mandaiStatusLabels).map(st=>'<option value="'+st+'"'+(r.status===st?" selected":"")+'>'+mandaiStatusLabels[st]+'</option>').join("");
+   return '<article class="panel" style="margin:14px 0;border:1px solid #e4eaf2">'+
+    '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><strong>Pedido #'+escapeHTML(String(r.id).slice(0,8).toUpperCase())+'</strong><small class="muted">'+escapeHTML(date)+'</small></div>'+
+    '<p><strong>Cliente:</strong> '+escapeHTML(r.customer_name)+' · '+escapeHTML(r.customer_phone)+'</p>'+
+    '<p><strong>Tipo:</strong> '+escapeHTML(r.request_type==="products"?"Produtos":r.request_type==="documents"?"Documentos":"Produtos e documentos")+'</p>'+
+    '<p><strong>O que deve ser recolhido:</strong><br>'+escapeHTML(r.request_details)+'</p>'+
+    '<p><strong>Locais de recolha:</strong><br>'+escapeHTML(r.pickup_locations)+'</p>'+
+    '<p><strong>Destino:</strong><br>'+escapeHTML(r.delivery_address)+'</p>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:14px">'+
+    '<label>Estafeta<select id="mandai-driver-'+escapeHTML(r.id)+'" style="width:100%;padding:10px;border:1px solid #d8deea;border-radius:8px">'+driverOptions+'</select></label>'+
+    '<label>Comissão (Kz)<input id="mandai-fee-'+escapeHTML(r.id)+'" type="number" min="0" step="0.01" value="'+(r.commission_amount===null?"":escapeHTML(r.commission_amount))+'" placeholder="Definir comissão"></label>'+
+    '<label>Estado<select id="mandai-status-'+escapeHTML(r.id)+'" style="width:100%;padding:10px;border:1px solid #d8deea;border-radius:8px">'+statuses+'</select></label></div>'+
+    '<p class="muted" style="font-size:12px">A comissão é definida pela administração. O cliente será informado antes da execução do serviço.</p>'+
+    '<button class="small-button" style="margin-top:8px" onclick="saveMandaiRequest(\''+escapeHTML(r.id)+'\')">Guardar atribuição</button>'+
+    '</article>';
+  }).join("");
+  requests.forEach(r=>{const select=document.getElementById("mandai-driver-"+r.id);if(select)select.value=r.assigned_driver_id||"";});
+ }catch(error){message.className="error";message.textContent="Erro ao carregar pedidos MANDAÍ: "+error.message;}
+}
+async function saveMandaiRequest(id){
+ if(!currentUser){alert("A sessão expirou. Inicie sessão novamente.");return;}
+ const driverId=document.getElementById("mandai-driver-"+id)?.value||null;
+ const feeRaw=document.getElementById("mandai-fee-"+id)?.value;
+ const status=document.getElementById("mandai-status-"+id)?.value;
+ if(!Object.prototype.hasOwnProperty.call(mandaiStatusLabels,status))return;
+ if(status!=="pending"&&status!=="cancelled"&&!driverId){alert("Selecione um estafeta aprovado antes de avançar o pedido.");return;}
+ const fee=feeRaw===""?null:Number(feeRaw);
+ if(fee!==null&&(!Number.isFinite(fee)||fee<0)){alert("Indique uma comissão válida.");return;}
+ const updates={assigned_driver_id:driverId,commission_amount:fee,status,updated_at:new Date().toISOString()};
+ try{
+  const {error}=await db.from("mandai_requests").update(updates).eq("id",id);
+  if(error)throw error;
+  const message=document.getElementById("mandaiMessage");
+  if(message){message.className="muted";message.textContent="Pedido MANDAÍ atualizado com sucesso.";}
+  await loadMandaiRequests();
+ }catch(error){alert("Não foi possível guardar o pedido: "+error.message);}
+}
+
+</script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,sans-serif;background:#f2f5fa;color:#172033}
@@ -84,6 +150,7 @@ header{padding:15px;flex-wrap:wrap}
  <button type="button" id="servicesToggle" class="nav-group-toggle" aria-expanded="false" aria-controls="servicesSubmenu" onclick="toggleServicesMenu()">Serviços <span id="servicesArrow">＋</span></button>
  <div id="servicesSubmenu" class="nav-submenu">
   <button class="nav-subitem" data-page="orders" onclick="showPage('orders')">Encomendas</button>
+  <button class="nav-subitem" data-page="mandai" onclick="showPage('mandai')">MANDAÍ</button>
   <button class="nav-subitem" data-page="drivers" onclick="showPage('drivers')">ALCAN MOTO</button>
  </div>
 </div>
@@ -298,7 +365,7 @@ async function showPage(page){
  document.querySelectorAll("#menu [data-page]").forEach(button => {
   button.classList.toggle("active",button.dataset.page === page);
  });
- const isServicePage = page === "orders" || page === "drivers";
+ const isServicePage = page === "orders" || page === "mandai" || page === "drivers";
  const servicesToggle = document.getElementById("servicesToggle");
  if(servicesToggle) servicesToggle.classList.toggle("active",isServicePage);
  if(isServicePage) toggleServicesMenu(true);
@@ -354,6 +421,16 @@ async function showPage(page){
     <div id="ordersTableArea"></div>
    </div>`;
   await loadOrders();
+  return;
+ }
+
+ if(page === "mandai"){
+  content.innerHTML = `
+   <h1>MANDAÍ | Pedidos de recolha e entrega</h1>
+   <p class="muted">Receba pedidos de clientes que precisam reunir compras de várias lojas, recolher documentos ou enviar vários volumes. A administração designa o estafeta e define a comissão.</p>
+   <div class="top-actions"><button onclick="loadMandaiRequests()">Atualizar pedidos</button></div>
+   <div class="panel"><p id="mandaiMessage" class="muted">A carregar pedidos MANDAÍ...</p><div id="mandaiRequestsArea"></div></div>`;
+  await loadMandaiRequests();
   return;
  }
 

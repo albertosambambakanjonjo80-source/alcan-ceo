@@ -421,6 +421,26 @@ async function showPage(page){
   return;
  }
 
+ if(page === "ads"){
+  content.innerHTML = `
+   <h1>Gestão de publicidade</h1>
+   <p class="muted">Analise anúncios, aprove ou suspenda campanhas e defina o período de exibição.</p>
+   <div class="top-actions"><button onclick="loadAdvertisements()">Atualizar publicidade</button></div>
+   <div class="cards" id="adsSummary"></div>
+   <div class="panel">
+    <div class="top-actions" style="align-items:center;flex-wrap:wrap">
+     <input id="adsSearch" type="search" placeholder="Pesquisar anúncio ou comerciante..." oninput="filterAdvertisements()" style="flex:1;min-width:220px">
+     <select id="adsStatusFilter" onchange="filterAdvertisements()" style="min-width:170px;padding:11px;border:1px solid #d8deea;border-radius:8px">
+      <option value="">Todos os estados</option><option value="pending">Pendentes</option><option value="approved">Aprovados</option><option value="rejected">Rejeitados</option><option value="suspended">Suspensos</option>
+     </select>
+    </div>
+    <p id="adsMessage" class="muted">A carregar anúncios...</p>
+    <div id="adsList"></div>
+   </div>`;
+  await loadAdvertisements();
+  return;
+ }
+
  if(page === "settings"){
   content.innerHTML = `
    <h1>Configurações</h1>
@@ -636,6 +656,75 @@ async function showPage(page){
   </div>`;
 
  await loadTable(config[1]);
+}
+
+/* GESTÃO DE PUBLICIDADE */
+let advertisementCache = [];
+const adStatusLabels = {pending:"Pendente",approved:"Aprovado",rejected:"Rejeitado",suspended:"Suspenso"};
+function dateTimeLocalValue(value){
+ if(!value)return "";
+ const d=new Date(value);if(Number.isNaN(d.getTime()))return "";
+ const pad=n=>String(n).padStart(2,"0");
+ return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes());
+}
+function formatAdDate(value){
+ return value?new Date(value).toLocaleString("pt-PT"):"Não definido";
+}
+async function loadAdvertisements(){
+ const message=document.getElementById("adsMessage"),list=document.getElementById("adsList"),summary=document.getElementById("adsSummary");
+ if(!message||!list||!summary)return;
+ message.className="muted";message.textContent="A consultar anúncios...";list.innerHTML="";summary.innerHTML="";
+ try{
+  const [adsResult,merchantsResult]=await Promise.all([
+   db.from("advertisements").select("id,merchant_id,title,description,image_url,price,status,starts_at,ends_at,created_at").order("created_at",{ascending:false}).limit(200),
+   db.from("merchants").select("id,business_name")
+  ]);
+  if(adsResult.error)throw adsResult.error;
+  if(merchantsResult.error)throw merchantsResult.error;
+  const merchants=Object.fromEntries((merchantsResult.data||[]).map(m=>[m.id,m.business_name]));
+  advertisementCache=(adsResult.data||[]).map(ad=>({...ad,merchant_name:merchants[ad.merchant_id]||"Comerciante não identificado"}));
+  const counts={pending:0,approved:0,rejected:0,suspended:0};
+  advertisementCache.forEach(ad=>{if(counts[ad.status]!==undefined)counts[ad.status]++;});
+  summary.innerHTML=Object.entries(counts).map(([key,value])=>'<div class="card"><span>'+adStatusLabels[key]+'</span><strong>'+value+'</strong></div>').join("");
+  message.textContent=advertisementCache.length?("Foram encontrados "+advertisementCache.length+" anúncio(s)."):"Ainda não existem anúncios submetidos.";
+  filterAdvertisements();
+ }catch(error){message.className="error";message.textContent="Erro ao carregar publicidade: "+error.message;}
+}
+function filterAdvertisements(){
+ const list=document.getElementById("adsList");if(!list)return;
+ const search=(document.getElementById("adsSearch")?.value||"").trim().toLocaleLowerCase("pt");
+ const status=document.getElementById("adsStatusFilter")?.value||"";
+ const rows=advertisementCache.filter(ad=>(!status||ad.status===status)&&(!search||[ad.title,ad.merchant_name,ad.description].join(" ").toLocaleLowerCase("pt").includes(search)));
+ if(!rows.length){list.innerHTML='<p class="muted">Nenhum anúncio corresponde ao filtro selecionado.</p>';return;}
+ list.innerHTML=rows.map(ad=>{
+  const safeImage=/^https?:\/\//i.test(ad.image_url||"")?ad.image_url:"";
+  const options=Object.entries(adStatusLabels).map(([key,label])=>'<option value="'+key+'"'+(ad.status===key?" selected":"")+'>'+label+'</option>').join("");
+  return '<article class="panel" style="margin:14px 0;border:1px solid #e4eaf2">'+
+   '<div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">'+
+   (safeImage?'<img src="'+escapeHTML(safeImage)+'" alt="Imagem do anúncio" style="width:120px;height:90px;object-fit:cover;border-radius:9px">':'')+
+   '<div style="flex:1;min-width:190px"><h3 style="margin:0 0 6px">'+escapeHTML(ad.title)+'</h3><p class="muted" style="margin:0">'+escapeHTML(ad.merchant_name)+'</p><p>'+escapeHTML(ad.description||"Sem descrição")+'</p><strong>'+Number(ad.price||0).toLocaleString("pt-PT")+' Kz</strong></div>'+
+   '</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:14px">'+
+   '<label>Estado<select id="ad-status-'+ad.id+'" style="display:block;width:100%;padding:10px;border:1px solid #d8deea;border-radius:8px">'+options+'</select></label>'+
+   '<label>Início da exibição<input id="ad-start-'+ad.id+'" type="datetime-local" value="'+dateTimeLocalValue(ad.starts_at)+'" style="display:block;width:100%;padding:9px;border:1px solid #d8deea;border-radius:8px"></label>'+
+   '<label>Fim da exibição<input id="ad-end-'+ad.id+'" type="datetime-local" value="'+dateTimeLocalValue(ad.ends_at)+'" style="display:block;width:100%;padding:9px;border:1px solid #d8deea;border-radius:8px"></label>'+
+   '</div><p class="muted" style="font-size:12px">Submetido: '+escapeHTML(formatAdDate(ad.created_at))+' · Período atual: '+escapeHTML(formatAdDate(ad.starts_at))+' até '+escapeHTML(formatAdDate(ad.ends_at))+'</p>'+
+   '<button class="small-button" onclick="saveAdvertisement(\''+ad.id+'\')">Guardar alterações</button></article>';
+ }).join("");
+}
+async function saveAdvertisement(id){
+ const message=document.getElementById("adsMessage");
+ const status=document.getElementById("ad-status-"+id)?.value;
+ const startValue=document.getElementById("ad-start-"+id)?.value||"";
+ const endValue=document.getElementById("ad-end-"+id)?.value||"";
+ if(!adStatusLabels[status]){message.className="error";message.textContent="Selecione um estado válido.";return;}
+ if(startValue&&endValue&&new Date(startValue)>=new Date(endValue)){message.className="error";message.textContent="A data final deve ser posterior à data inicial.";return;}
+ const changes={status,starts_at:startValue?new Date(startValue).toISOString():null,ends_at:endValue?new Date(endValue).toISOString():null};
+ try{
+  const {error}=await db.from("advertisements").update(changes).eq("id",id);
+  if(error)throw error;
+  message.className="muted";message.textContent="Anúncio atualizado com sucesso.";
+  await loadAdvertisements();
+ }catch(error){message.className="error";message.textContent="Não foi possível atualizar o anúncio: "+error.message;}
 }
 
 /* GESTÃO DE ENCOMENDAS */

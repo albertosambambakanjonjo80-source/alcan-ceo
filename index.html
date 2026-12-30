@@ -311,6 +311,43 @@ async function showPage(page){
   return;
  }
 
+ if(page === "products"){
+  content.innerHTML = `
+   <h1>Produtos</h1>
+   <p class="muted">Registe produtos, associe-os às lojas e controle preços e stock.</p>
+   <div class="top-actions">
+    <button onclick="loadProducts()">Atualizar lista</button>
+    <button onclick="toggleProductForm()" style="background:#16834a">+ Registar produto</button>
+   </div>
+   <div class="panel">
+    <form id="productCreateForm" style="display:none;max-width:650px;margin-bottom:22px" onsubmit="createProduct(event)">
+     <h3>Registar novo produto</h3>
+     <label>Loja responsável</label>
+     <select id="productStore" required style="width:100%;padding:13px;margin:9px 0;border:1px solid #d8deea;border-radius:8px;font:inherit">
+      <option value="">A carregar lojas...</option>
+     </select>
+     <label>Nome do produto</label>
+     <input id="productName" type="text" placeholder="Ex.: Arroz 25 kg" maxlength="150" required>
+     <label>Descrição</label>
+     <textarea id="productDescription" placeholder="Descrição do produto" maxlength="1000" rows="3" style="width:100%;padding:13px;margin:9px 0;border:1px solid #d8deea;border-radius:8px;font:inherit"></textarea>
+     <label>Preço (Kz)</label>
+     <input id="productPrice" type="number" min="0" step="0.01" placeholder="Preço em Kz" required>
+     <label>Quantidade em stock</label>
+     <input id="productStock" type="number" min="0" step="1" value="0" required>
+     <label>Link da imagem (opcional)</label>
+     <input id="productImage" type="url" placeholder="https://...">
+     <div class="top-actions">
+      <button id="saveProductButton" type="submit">Guardar produto</button>
+      <button type="button" style="background:#68758a" onclick="toggleProductForm(false)">Cancelar</button>
+     </div>
+    </form>
+    <p id="productMessage">A carregar produtos...</p>
+    <div id="productTableArea"></div>
+   </div>`;
+  await loadProducts();
+  return;
+ }
+
  if(page === "stores"){
   content.innerHTML = `
    <h1>Lojas</h1>
@@ -368,6 +405,121 @@ async function showPage(page){
   </div>`;
 
  await loadTable(config[1]);
+}
+
+/* GESTÃO DE PRODUTOS */
+async function loadProducts(){
+ const area = document.getElementById("productTableArea");
+ const message = document.getElementById("productMessage");
+ const storeSelect = document.getElementById("productStore");
+ if(!area || !message) return;
+ message.className = "muted";
+ message.textContent = "A carregar produtos...";
+ area.innerHTML = "";
+ try {
+  const [productsResult,storesResult] = await Promise.all([
+   db.from("products").select("*").order("created_at",{ascending:false}).limit(100),
+   db.from("stores").select("id,name").order("name")
+  ]);
+  if(productsResult.error) throw productsResult.error;
+  if(storesResult.error) throw storesResult.error;
+  const stores = storesResult.data || [];
+  if(storeSelect){
+   storeSelect.innerHTML = '<option value="">Selecione a loja</option>' +
+    stores.map(st => '<option value="' + escapeHTML(st.id) + '">' + escapeHTML(st.name) + '</option>').join("");
+   if(!stores.length) storeSelect.innerHTML = '<option value="">Registe primeiro uma loja</option>';
+  }
+  const rows = productsResult.data || [];
+  if(!rows.length){
+   message.textContent = "Ainda não existem produtos registados.";
+   return;
+  }
+  const storeNames = Object.fromEntries(stores.map(st => [st.id,st.name]));
+  message.textContent = "Foram encontrados " + rows.length + " produto(s).";
+  let html = '<table><thead><tr><th>Produto</th><th>Loja</th><th>Preço</th><th>Stock</th><th>Estado</th><th>Ação</th></tr></thead><tbody>';
+  rows.forEach(p => {
+   const active = p.active === true;
+   const action = active
+    ? '<button class="small-button" style="background:#9b3b36" onclick="changeProductStatus(\'' + escapeHTML(p.id) + '\',false)">Desativar</button>'
+    : '<button class="small-button" style="background:#16834a" onclick="changeProductStatus(\'' + escapeHTML(p.id) + '\',true)">Ativar</button>';
+   html += '<tr><td><strong>' + escapeHTML(p.name) + '</strong><br><small>' + escapeHTML(p.description || "") + '</small></td><td>' + escapeHTML(storeNames[p.store_id] || p.store_id || "—") + '</td><td>' + escapeHTML(Number(p.price || 0).toLocaleString("pt-PT")) + ' Kz</td><td>' + escapeHTML(p.stock ?? 0) + '</td><td>' + (active ? "Ativo" : "Inativo") + '</td><td>' + action + '</td></tr>';
+  });
+  html += "</tbody></table>";
+  area.innerHTML = html;
+ } catch(error) {
+  message.className = "error";
+  message.textContent = "Erro ao carregar produtos: " + error.message;
+ }
+}
+
+function toggleProductForm(forceOpen){
+ const form = document.getElementById("productCreateForm");
+ if(!form) return;
+ const open = typeof forceOpen === "boolean" ? forceOpen : form.style.display === "none";
+ form.style.display = open ? "block" : "none";
+ if(open) document.getElementById("productName")?.focus();
+}
+
+async function createProduct(event){
+ event.preventDefault();
+ if(!currentUser){
+  alert("A sessão expirou. Inicie sessão novamente.");
+  return;
+ }
+ const button = document.getElementById("saveProductButton");
+ const message = document.getElementById("productMessage");
+ const record = {
+  store_id: document.getElementById("productStore").value,
+  name: document.getElementById("productName").value.trim(),
+  description: document.getElementById("productDescription").value.trim(),
+  price: Number(document.getElementById("productPrice").value),
+  stock: Number(document.getElementById("productStock").value),
+  image_url: document.getElementById("productImage").value.trim() || null,
+  active: true
+ };
+ if(!record.store_id || !record.name || !Number.isFinite(record.price) || record.price < 0 || !Number.isInteger(record.stock) || record.stock < 0){
+  message.className = "error";
+  message.textContent = "Selecione uma loja e indique nome, preço válido e stock inteiro igual ou superior a zero.";
+  return;
+ }
+ button.disabled = true;
+ button.textContent = "A guardar...";
+ try {
+  const {error} = await db.from("products").insert(record);
+  if(error) throw error;
+  document.getElementById("productCreateForm").reset();
+  document.getElementById("productStock").value = "0";
+  toggleProductForm(false);
+  message.className = "muted";
+  message.textContent = "Produto registado com sucesso.";
+  await loadProducts();
+ } catch(error) {
+  message.className = "error";
+  message.textContent = "Não foi possível registar o produto: " + error.message;
+ } finally {
+  button.disabled = false;
+  button.textContent = "Guardar produto";
+ }
+}
+
+async function changeProductStatus(id,active){
+ if(!currentUser){
+  alert("A sessão expirou. Inicie sessão novamente.");
+  return;
+ }
+ const action = active ? "ativar" : "desativar";
+ if(!confirm("Confirma que pretende " + action + " este produto?")) return;
+ const message = document.getElementById("productMessage");
+ try {
+  const {error} = await db.from("products").update({active}).eq("id",id);
+  if(error) throw error;
+  message.className = "muted";
+  message.textContent = "Estado do produto atualizado.";
+  await loadProducts();
+ } catch(error) {
+  message.className = "error";
+  message.textContent = "Não foi possível atualizar o produto: " + error.message;
+ }
 }
 
 /* GESTÃO DE LOJAS */

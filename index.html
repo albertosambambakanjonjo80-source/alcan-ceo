@@ -160,6 +160,7 @@ header{padding:15px;flex-wrap:wrap}
   <button class="nav-subitem" data-page="orders" onclick="showPage('orders')">Encomendas</button>
   <button class="nav-subitem" data-page="mandai" onclick="showPage('mandai')">MANDAÍ</button>
   <button class="nav-subitem" data-page="drivers" onclick="showPage('drivers')">ALCAN MOTO</button>
+  <button class="nav-subitem" data-page="moto-trips" onclick="showPage('moto-trips')">Viagens ALCAN MOTO</button>
  </div>
 </div>
 <button data-page="deliveries" onclick="showPage('deliveries')">Entregas</button>
@@ -375,7 +376,7 @@ async function showPage(page){
  document.querySelectorAll("#menu [data-page]").forEach(button => {
   button.classList.toggle("active",button.dataset.page === page);
  });
- const isServicePage = page === "orders" || page === "mandai" || page === "drivers";
+ const isServicePage = page === "orders" || page === "mandai" || page === "drivers" || page === "moto-trips";
  const servicesToggle = document.getElementById("servicesToggle");
  if(servicesToggle) servicesToggle.classList.toggle("active",isServicePage);
  if(isServicePage) toggleServicesMenu(true);
@@ -489,17 +490,22 @@ async function showPage(page){
     <p id="driversFilterCount" class="muted"></p>
     <p id="driversMessage" class="muted">A carregar condutores...</p>
     <div id="driversTableArea"></div>
+   </div>`;
+  await loadDrivers();
+  return;
+ }
+
+ if(page === "moto-trips"){
+  content.innerHTML = `
+   <h1>Viagens ALCAN MOTO</h1>
+   <p class="muted">Consulte pedidos de viagem, atribua condutores aprovados e defina o valor e a comissão.</p>
    <div class="panel">
-    <h2>Viagens ALCAN MOTO</h2>
-    <p class="muted">Atribua condutores aprovados, defina o valor e a comissão e acompanhe as viagens solicitadas.</p>
     <div class="top-actions" style="align-items:center;flex-wrap:wrap">
      <button onclick="loadMotoTrips()">Atualizar viagens</button>
      <select id="motoTripStatusFilter" onchange="filterMotoTrips()" style="min-width:170px;padding:11px;border:1px solid #d8deea;border-radius:8px"><option value="">Todos os estados</option><option value="pending">Pendentes</option><option value="accepted">Aceites</option><option value="in_progress">Em andamento</option><option value="completed">Concluídas</option><option value="cancelled">Canceladas</option></select>
     </div>
     <p id="motoTripsMessage" class="muted">A carregar viagens...</p><div id="motoTripsTableArea"></div>
-   </div>
    </div>`;
-  await loadDrivers();
   await loadMotoTrips();
   return;
  }

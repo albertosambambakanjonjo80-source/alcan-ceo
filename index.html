@@ -401,6 +401,11 @@ async function showPage(page){
     <p id="reportMessage" class="muted">A preparar relatório...</p>
     <div class="cards" id="reportCards"></div>
     <div class="panel">
+     <h3>Resumo financeiro do período</h3>
+     <p class="muted">Valores calculados apenas com os movimentos registados em Finanças.</p>
+     <div id="reportFinance"></div>
+    </div>
+    <div class="panel">
      <h3>Encomendas por estado</h3>
      <div id="reportStatuses"></div>
     </div>
@@ -1160,20 +1165,23 @@ function setDefaultReportDates(){
 async function loadReports(){
  const message=document.getElementById("reportMessage"),cards=document.getElementById("reportCards");
  const statusesArea=document.getElementById("reportStatuses"),stockArea=document.getElementById("reportLowStock");
- if(!message||!cards||!statusesArea||!stockArea)return;
+ const financeArea=document.getElementById("reportFinance");
+ if(!message||!cards||!statusesArea||!stockArea||!financeArea)return;
  const startValue=document.getElementById("reportStart").value,endValue=document.getElementById("reportEnd").value;
  if(!startValue||!endValue||startValue>endValue){message.className="error";message.textContent="Escolha um período válido. A data inicial não pode ser posterior à data final.";return;}
  message.className="muted";message.textContent="A calcular relatório...";
- cards.innerHTML="";statusesArea.innerHTML="";stockArea.innerHTML="";
+ cards.innerHTML="";statusesArea.innerHTML="";stockArea.innerHTML="";financeArea.innerHTML="";
  try{
   const endExclusive=new Date(endValue+"T00:00:00");
   endExclusive.setDate(endExclusive.getDate()+1);
-  const [ordersResult,stockResult]=await Promise.all([
+  const [ordersResult,stockResult,financeResult]=await Promise.all([
    db.from("orders").select("id,total_amount,status,created_at,currency").gte("created_at",startValue+"T00:00:00").lt("created_at",endExclusive.toISOString()).order("created_at",{ascending:false}).limit(1000),
-   db.from("products").select("id,name,stock,price").eq("active",true).lte("stock",5).order("stock",{ascending:true}).limit(20)
+   db.from("products").select("id,name,stock,price").eq("active",true).lte("stock",5).order("stock",{ascending:true}).limit(20),
+   db.from("financial_records").select("record_type,description,amount,created_at").gte("created_at",startValue+"T00:00:00").lt("created_at",endExclusive.toISOString()).order("created_at",{ascending:false}).limit(1000)
   ]);
   if(ordersResult.error)throw ordersResult.error;
   if(stockResult.error)throw stockResult.error;
+  if(financeResult.error)throw financeResult.error;
   reportOrdersCache=ordersResult.data||[];
   const orders=reportOrdersCache;
   const delivered=orders.filter(o=>o.status==="delivered");
@@ -1182,8 +1190,13 @@ async function loadReports(){
   const revenue=delivered.reduce((sum,o)=>sum+Number(o.total_amount||0),0);
   const average=delivered.length?revenue/delivered.length:0;
   const money=n=>Number(n||0).toLocaleString("pt-PT",{maximumFractionDigits:2})+" Kz";
-  const metrics=[["Encomendas recebidas",orders.length],["Entregues",delivered.length],["Por concluir",pending.length],["Canceladas",cancelled.length],["Vendas concluídas",money(revenue)],["Valor médio por venda",money(average)]];
+  const movements=financeResult.data||[];
+  const income=movements.filter(m=>m.record_type==="income").reduce((sum,m)=>sum+Number(m.amount||0),0);
+  const expenses=movements.filter(m=>m.record_type==="expense").reduce((sum,m)=>sum+Number(m.amount||0),0);
+  const balance=income-expenses;
+  const metrics=[["Encomendas recebidas",orders.length],["Entregues",delivered.length],["Por concluir",pending.length],["Canceladas",cancelled.length],["Vendas concluídas",money(revenue)],["Valor médio por venda",money(average)],["Entradas registadas",money(income)],["Saídas registadas",money(expenses)],["Saldo financeiro",money(balance)]];
   cards.innerHTML=metrics.map(([label,value])=>'<div class="card"><small>'+escapeHTML(label)+'</small><h2 style="font-size:22px">'+escapeHTML(value)+'</h2></div>').join("");
+  financeArea.innerHTML='<p><strong>Movimentos registados:</strong> '+movements.length+'</p><p><strong>Entradas:</strong> '+money(income)+'</p><p><strong>Saídas:</strong> '+money(expenses)+'</p><p><strong>Saldo do período:</strong> '+money(balance)+'</p>';
   const labels={pending:"Pendentes",confirmed:"Confirmadas",preparing:"Em preparação",shipped:"Enviadas",delivered:"Entregues",cancelled:"Canceladas"};
   const counts=orders.reduce((acc,o)=>{const key=o.status||"unknown";acc[key]=(acc[key]||0)+1;return acc;},{});
   const statusRows=Object.keys(labels).filter(k=>counts[k]).map(k=>'<tr><td>'+labels[k]+'</td><td>'+counts[k]+'</td></tr>').join("");

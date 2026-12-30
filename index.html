@@ -329,50 +329,119 @@ async function showPage(page){
 
 /* CONSULTAR TABELAS */
 async function loadTable(table){
+ if(table === "merchants"){
+  await loadMerchants();
+  return;
+ }
  const area = document.getElementById("tableArea");
  const message = document.getElementById("tableMessage");
  if(!area || !message) return;
-
  try {
   const {data,error} = await db.from(table).select("*").limit(50);
-
   if(error){
    message.className = "error";
    message.textContent = "Erro ao consultar " + table + ": " + error.message;
    return;
   }
-
   if(!data || data.length === 0){
    message.textContent = "Ainda não existem registos.";
    area.innerHTML = "";
    return;
   }
-
   const columns = Object.keys(data[0]);
   let html = "<table><thead><tr>";
-
-  columns.forEach(column => {
-   html += "<th>" + escapeHTML(column) + "</th>";
-  });
-
+  columns.forEach(column => html += "<th>" + escapeHTML(column) + "</th>");
   html += "</tr></thead><tbody>";
-
   data.forEach(row => {
    html += "<tr>";
-   columns.forEach(column => {
-    html += "<td>" + escapeHTML(formatValue(row[column])) + "</td>";
-   });
+   columns.forEach(column => html += "<td>" + escapeHTML(formatValue(row[column])) + "</td>");
    html += "</tr>";
   });
-
   html += "</tbody></table>";
-
   area.innerHTML = html;
   message.textContent = "A mostrar até 50 registos.";
-
  } catch(error) {
   message.className = "error";
   message.textContent = "Erro inesperado: " + error.message;
+ }
+}
+
+/* GESTÃO DE COMERCIANTES */
+function merchantStatusLabel(status){
+ const labels = {
+  pending:"Pendente",
+  approved:"Aprovado",
+  rejected:"Rejeitado",
+  suspended:"Suspenso"
+ };
+ return labels[status] || status || "Sem estado";
+}
+
+async function loadMerchants(){
+ const area = document.getElementById("tableArea");
+ const message = document.getElementById("tableMessage");
+ if(!area || !message) return;
+ message.className = "muted";
+ message.textContent = "A carregar comerciantes...";
+ area.innerHTML = "";
+ try {
+  const {data,error} = await db.from("merchants")
+   .select("id,user_id,business_name,description,phone,address,status,created_at")
+   .order("created_at",{ascending:false})
+   .limit(100);
+  if(error) throw error;
+  if(!data || data.length === 0){
+   message.textContent = "Ainda não existem comerciantes registados.";
+   return;
+  }
+  message.textContent = "Foram encontrados " + data.length + " comerciante(s).";
+  let html = '<table><thead><tr><th>Negócio</th><th>Telefone</th><th>Endereço</th><th>Estado</th><th>Registado em</th><th>Ações</th></tr></thead><tbody>';
+  data.forEach(m => {
+   let actions = "";
+   if(m.status === "pending" || m.status === "rejected" || m.status === "suspended"){
+    actions += '<button class="small-button" onclick="updateMerchantStatus(\'' + escapeHTML(m.id) + '\',\'approved\')">Aprovar</button> ';
+   }
+   if(m.status === "pending"){
+    actions += '<button class="small-button" style="background:#9b3b36" onclick="updateMerchantStatus(\'' + escapeHTML(m.id) + '\',\'rejected\')">Rejeitar</button> ';
+   }
+   if(m.status === "approved"){
+    actions += '<button class="small-button" style="background:#9b3b36" onclick="updateMerchantStatus(\'' + escapeHTML(m.id) + '\',\'suspended\')">Suspender</button>';
+   }
+   html += '<tr><td><strong>' + escapeHTML(m.business_name) + '</strong><br><small>' + escapeHTML(m.description || "") + '</small></td><td>' + escapeHTML(m.phone) + '</td><td>' + escapeHTML(m.address) + '</td><td>' + escapeHTML(merchantStatusLabel(m.status)) + '</td><td>' + escapeHTML(m.created_at ? new Date(m.created_at).toLocaleDateString("pt-PT") : "—") + '</td><td>' + (actions || "—") + '</td></tr>';
+  });
+  html += "</tbody></table>";
+  area.innerHTML = html;
+ } catch(error) {
+  message.className = "error";
+  message.textContent = "Erro ao carregar comerciantes: " + error.message;
+ }
+}
+
+async function updateMerchantStatus(id,newStatus){
+ const labels = {approved:"aprovar",rejected:"rejeitar",suspended:"suspender"};
+ if(!currentUser){
+  alert("A sessão expirou. Inicie sessão novamente.");
+  return;
+ }
+ if(!confirm("Confirma que pretende " + labels[newStatus] + " este comerciante?")) return;
+ const message = document.getElementById("tableMessage");
+ try {
+  const {error} = await db.from("merchants")
+   .update({status:newStatus})
+   .eq("id",id);
+  if(error) throw error;
+  if(message){
+   message.className = "muted";
+   message.textContent = "Estado atualizado com sucesso.";
+  }
+  await loadMerchants();
+ } catch(error) {
+  if(message){
+   message.className = "error";
+   message.textContent = "Não foi possível atualizar o comerciante: " + error.message;
+  } else {
+   alert("Erro: " + error.message);
+  }
  }
 }
 </script>

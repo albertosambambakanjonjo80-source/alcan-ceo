@@ -537,6 +537,7 @@ async function showPage(page){
      <button type="button" style="background:#68758a" onclick="toggleMerchantForm(false)">Cancelar</button>
     </div>
    </form>
+   ${config[1] === "merchants" ? '<div class="top-actions" style="align-items:center"><input id="merchantSearch" type="search" placeholder="Pesquisar negócio, telefone ou endereço..." oninput="filterMerchants()" style="flex:1;min-width:220px"><select id="merchantStatusFilter" onchange="filterMerchants()" style="min-width:170px;padding:11px;border:1px solid #d8deea;border-radius:8px"><option value="">Todos os estados</option><option value="pending">Pendentes</option><option value="approved">Aprovados</option><option value="rejected">Rejeitados</option><option value="suspended">Suspensos</option></select></div><div id="merchantSummary" class="cards" style="margin:14px 0"></div><p id="merchantFilterCount" class="muted"></p>' : ''}
    <p id="tableMessage">A carregar registos...</p>
    <div id="tableArea"></div>
   </div>`;
@@ -1037,6 +1038,23 @@ async function createMerchant(event){
  }
 }
 
+function filterMerchants(){
+ const search=(document.getElementById("merchantSearch")?.value||"").trim().toLocaleLowerCase("pt");
+ const status=document.getElementById("merchantStatusFilter")?.value||"";
+ const rows=[...document.querySelectorAll("#tableArea tbody tr")];
+ let visible=0;
+ rows.forEach(row=>{
+  const matchesText=!search||row.textContent.toLocaleLowerCase("pt").includes(search);
+  const statusCell=row.cells[3]?.textContent.trim()||"";
+  const statusMap={"Pendente":"pending","Aprovado":"approved","Rejeitado":"rejected","Suspenso":"suspended"};
+  const matchesStatus=!status||statusMap[statusCell]===status;
+  row.style.display=matchesText&&matchesStatus?"":"none";
+  if(matchesText&&matchesStatus)visible++;
+ });
+ const count=document.getElementById("merchantFilterCount");
+ if(count)count.textContent="A mostrar "+visible+" de "+rows.length+" comerciante(s).";
+}
+
 /* GESTÃO DE COMERCIANTES */
 function merchantStatusLabel(status){
  const labels = {
@@ -1066,6 +1084,9 @@ async function loadMerchants(){
    return;
   }
   message.textContent = "Foram encontrados " + data.length + " comerciante(s).";
+  const counts = data.reduce((acc,m)=>{acc[m.status||"unknown"]=(acc[m.status||"unknown"]||0)+1;return acc;},{});
+  const summary = document.getElementById("merchantSummary");
+  if(summary) summary.innerHTML = [["Pendentes",counts.pending||0],["Aprovados",counts.approved||0],["Rejeitados",counts.rejected||0],["Suspensos",counts.suspended||0]].map(([label,value])=>'<div class="card"><small>'+label+'</small><h2>'+value+'</h2></div>').join("");
   let html = '<table><thead><tr><th>Negócio</th><th>Telefone</th><th>Endereço</th><th>Estado</th><th>Registado em</th><th>Ações</th></tr></thead><tbody>';
   data.forEach(m => {
    let actions = "";

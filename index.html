@@ -418,6 +418,19 @@ async function showPage(page){
    </div>
    <div class="panel">
     <p id="ordersMessage" class="muted">A carregar encomendas...</p>
+    <div class="top-actions" style="align-items:center;flex-wrap:wrap">
+     <input id="orderSearch" type="search" placeholder="Pesquisar cliente, telefone ou referência..." oninput="filterOrdersList()" style="flex:1;min-width:220px">
+     <select id="orderStatusFilter" onchange="filterOrdersList()" style="min-width:180px;padding:11px;border:1px solid #d8deea;border-radius:8px">
+      <option value="">Todos os estados</option>
+      <option value="pending">Pendentes</option>
+      <option value="confirmed">Confirmadas</option>
+      <option value="preparing">Em preparação</option>
+      <option value="shipped">Enviadas</option>
+      <option value="delivered">Entregues</option>
+      <option value="cancelled">Canceladas</option>
+     </select>
+    </div>
+    <p id="ordersFilterCount" class="muted"></p>
     <div id="ordersTableArea"></div>
    </div>`;
   await loadOrders();
@@ -583,7 +596,10 @@ async function loadOrders(){
    const options = ["pending","confirmed","preparing","shipped","delivered","cancelled"].map(status =>
     '<option value="' + status + '"' + (currentStatus === status || (currentStatus === "completed" && status === "delivered") ? " selected" : "") + '>' + orderStatusLabels[status] + '</option>'
    ).join("");
-   html += '<tr><td><strong>#' + escapeHTML(String(order.id).slice(0,8).toUpperCase()) + '</strong></td><td>' + escapeHTML(customerName) + '<br><small>' + escapeHTML(order.customer_phone || customer.phone || "Sem telefone") + '</small></td><td>' + escapeHTML(storeNames[order.store_id] || "Loja não identificada") + '</td><td><strong>' + escapeHTML(Number(order.total_amount || 0).toLocaleString("pt-PT")) + ' ' + escapeHTML(order.currency || "Kz") + '</strong></td><td>' + escapeHTML(order.delivery_address || "Não indicada") + '</td><td>' + escapeHTML(date) + '</td><td><select aria-label="Estado da encomenda" style="min-width:145px;padding:9px;border:1px solid #d8deea;border-radius:8px" onchange="updateOrderStatus(\'' + escapeHTML(order.id) + '\',this.value)">' + options + '</select></td></tr>';
+   const customerPhone = order.customer_phone || customer.phone || "Sem telefone";
+   const storeName = storeNames[order.store_id] || "Loja não identificada";
+   const searchText = [String(order.id).slice(0,8),customerName,customerPhone,storeName,order.delivery_address||""].join(" ");
+   html += '<tr data-order-row data-order-status="' + escapeHTML(currentStatus==="completed"?"delivered":currentStatus) + '" data-order-search="' + escapeHTML(searchText.toLocaleLowerCase("pt-PT")) + '"><td><strong>#' + escapeHTML(String(order.id).slice(0,8).toUpperCase()) + '</strong></td><td>' + escapeHTML(customerName) + '<br><small>' + escapeHTML(customerPhone) + '</small></td><td>' + escapeHTML(storeName) + '</td><td><strong>' + escapeHTML(Number(order.total_amount || 0).toLocaleString("pt-PT")) + ' ' + escapeHTML(order.currency || "Kz") + '</strong></td><td>' + escapeHTML(order.delivery_address || "Não indicada") + '</td><td>' + escapeHTML(date) + '</td><td><select aria-label="Estado da encomenda" style="min-width:145px;padding:9px;border:1px solid #d8deea;border-radius:8px" onchange="updateOrderStatus(\'' + escapeHTML(order.id) + '\',this.value)">' + options + '</select></td></tr>';
    const items = itemsByOrder[order.id] || [];
    const itemsHTML = items.length
     ? '<ul style="margin:6px 0;padding-left:20px">' + items.map(item =>
@@ -593,15 +609,36 @@ async function loadOrders(){
        ' = <strong>' + escapeHTML(Number(item.line_total || 0).toLocaleString("pt-PT")) + ' Kz</strong></li>'
       ).join("") + '</ul>'
     : '<span class="muted">Sem artigos associados a esta encomenda.</span>';
-   html += '<tr><td colspan="7" style="background:#fafbfd;padding:10px 14px"><strong>Produtos encomendados:</strong>' + itemsHTML + '</td></tr>';
+   html += '<tr data-order-items-row style="background:#fafbfd"><td colspan="7" style="padding:10px 14px"><strong>Produtos encomendados:</strong>' + itemsHTML + '</td></tr>';
   });
   html += "</tbody></table></div>";
   area.innerHTML = html;
+  filterOrdersList();
  } catch(error) {
   message.className = "error";
   message.textContent = "Erro ao carregar encomendas: " + error.message;
  }
 }
+function filterOrdersList(){
+ const area=document.getElementById("ordersTableArea");
+ if(!area)return;
+ const search=(document.getElementById("orderSearch")?.value||"").trim().toLocaleLowerCase("pt-PT");
+ const status=document.getElementById("orderStatusFilter")?.value||"";
+ const rows=area.querySelectorAll("tr[data-order-row]");
+ let visible=0;
+ rows.forEach(row=>{
+  const matchesSearch=!search||(row.dataset.orderSearch||"").includes(search);
+  const matchesStatus=!status||row.dataset.orderStatus===status;
+  const show=matchesSearch&&matchesStatus;
+  row.hidden=!show;
+  const itemsRow=row.nextElementSibling;
+  if(itemsRow&&itemsRow.hasAttribute("data-order-items-row"))itemsRow.hidden=!show;
+  if(show)visible++;
+ });
+ const count=document.getElementById("ordersFilterCount");
+ if(count)count.textContent=rows.length?("A mostrar "+visible+" de "+rows.length+" encomenda(s)."):"";
+}
+
 async function updateOrderStatus(id,newStatus){
  if(!currentUser){
   alert("A sessão expirou. Inicie sessão novamente.");

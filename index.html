@@ -397,6 +397,7 @@ async function showPage(page){
      <label>Data inicial<input id="reportStart" type="date" style="display:block;min-width:150px"></label>
      <label>Data final<input id="reportEnd" type="date" style="display:block;min-width:150px"></label>
      <button onclick="loadReports()">Aplicar período</button>
+     <button id="exportReportsButton" onclick="exportReportsCSV()" disabled>Exportar relatório CSV</button>
     </div>
     <p id="reportMessage" class="muted">A preparar relatório...</p>
     <div class="cards" id="reportCards"></div>
@@ -1155,6 +1156,9 @@ async function loadFinance(){
 
 /* RELATÓRIOS OPERACIONAIS */
 let reportOrdersCache = [];
+let reportFinanceCache = [];
+let reportStockCache = [];
+let reportDataReady = false;
 function setDefaultReportDates(){
  const start=document.getElementById("reportStart"),end=document.getElementById("reportEnd");
  if(!start||!end)return;
@@ -1170,6 +1174,8 @@ async function loadReports(){
  const startValue=document.getElementById("reportStart").value,endValue=document.getElementById("reportEnd").value;
  if(!startValue||!endValue||startValue>endValue){message.className="error";message.textContent="Escolha um período válido. A data inicial não pode ser posterior à data final.";return;}
  message.className="muted";message.textContent="A calcular relatório...";
+ reportDataReady=false;
+ const exportButton=document.getElementById("exportReportsButton");if(exportButton)exportButton.disabled=true;
  cards.innerHTML="";statusesArea.innerHTML="";stockArea.innerHTML="";financeArea.innerHTML="";
  try{
   const endExclusive=new Date(endValue+"T00:00:00");
@@ -1183,6 +1189,8 @@ async function loadReports(){
   if(stockResult.error)throw stockResult.error;
   if(financeResult.error)throw financeResult.error;
   reportOrdersCache=ordersResult.data||[];
+  reportFinanceCache=financeResult.data||[];
+  reportStockCache=stockResult.data||[];
   const orders=reportOrdersCache;
   const delivered=orders.filter(o=>o.status==="delivered");
   const pending=orders.filter(o=>o.status==="pending"||o.status==="confirmed"||o.status==="preparing"||o.status==="shipped");
@@ -1203,8 +1211,35 @@ async function loadReports(){
   statusesArea.innerHTML=statusRows?'<table><thead><tr><th>Estado</th><th>Quantidade</th></tr></thead><tbody>'+statusRows+'</tbody></table>':'<p class="muted">Sem encomendas neste período.</p>';
   const low=stockResult.data||[];
   stockArea.innerHTML=low.length?'<table><thead><tr><th>Produto</th><th>Stock</th><th>Preço</th></tr></thead><tbody>'+low.map(p=>'<tr><td>'+escapeHTML(p.name)+'</td><td>'+escapeHTML(p.stock)+'</td><td>'+money(p.price)+'</td></tr>').join("")+'</tbody></table>':'<p class="muted">Não há produtos ativos com 5 ou menos unidades.</p>';
+  reportDataReady=true;
+  if(exportButton)exportButton.disabled=false;
   message.textContent="Relatório atualizado para "+new Date(startValue+"T00:00:00").toLocaleDateString("pt-PT")+" a "+new Date(endValue+"T00:00:00").toLocaleDateString("pt-PT")+". Foram analisadas "+orders.length+" encomenda(s).";
  }catch(error){message.className="error";message.textContent="Não foi possível gerar o relatório: "+error.message;}
+}
+
+function exportReportsCSV(){
+ if(!reportDataReady){alert("Atualize o relatório antes de exportar.");return;}
+ const start=document.getElementById("reportStart")?.value||"";
+ const end=document.getElementById("reportEnd")?.value||"";
+ const rows=[["Secção","Data","Referência","Descrição","Estado/Tipo","Valor","Moeda"]];
+ const moneyRows=[
+  ["Resumo","", "", "Encomendas recebidas", "", reportOrdersCache.length,"unidades"],
+  ["Resumo","", "", "Encomendas entregues", "", reportOrdersCache.filter(o=>o.status==="delivered").length,"unidades"],
+  ["Resumo","", "", "Vendas concluídas", "", reportOrdersCache.filter(o=>o.status==="delivered").reduce((n,o)=>n+Number(o.total_amount||0),0),"Kz"],
+  ["Resumo","", "", "Entradas financeiras", "", reportFinanceCache.filter(m=>m.record_type==="income").reduce((n,m)=>n+Number(m.amount||0),0),"Kz"],
+  ["Resumo","", "", "Saídas financeiras", "", reportFinanceCache.filter(m=>m.record_type==="expense").reduce((n,m)=>n+Number(m.amount||0),0),"Kz"]
+ ];
+ rows.push(...moneyRows);
+ const statusLabels={pending:"Pendente",confirmed:"Confirmada",preparing:"Em preparação",shipped:"Enviada",delivered:"Entregue",cancelled:"Cancelada"};
+ reportOrdersCache.forEach(o=>rows.push(["Encomenda",o.created_at?new Date(o.created_at).toLocaleString("pt-PT"):"",String(o.id||""),"Encomenda",statusLabels[o.status]||o.status||"",Number(o.total_amount||0),o.currency||"Kz"]));
+ reportFinanceCache.forEach(m=>rows.push(["Finanças",m.created_at?new Date(m.created_at).toLocaleString("pt-PT"):"","",m.description||"Movimento",m.record_type==="income"?"Entrada":m.record_type==="expense"?"Saída":m.record_type,Number(m.amount||0),"Kz"]));
+ reportStockCache.forEach(p=>rows.push(["Stock","","",p.name||"Produto","Stock disponível",Number(p.stock||0),"unidades"]));
+ const csv=rows.map(row=>row.map(value=>'"'+String(value??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");
+ const blob=new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8;"});
+ const url=URL.createObjectURL(blob);
+ const link=document.createElement("a");
+ link.href=url;link.download="ALCAN-relatorio-"+start+"-a-"+end+".csv";
+ document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
 }
 
 /* GESTÃO DE COMERCIANTES */

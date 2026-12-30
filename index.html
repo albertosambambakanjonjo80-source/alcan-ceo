@@ -1401,7 +1401,7 @@ async function loadReports(){
   reportFinanceCache=financeResult.data||[];
   reportStockCache=stockResult.data||[];
   const orders=reportOrdersCache;
-  const delivered=orders.filter(o=>o.status==="delivered");
+  const delivered=orders.filter(o=>o.status==="delivered"||o.status==="completed");
   const pending=orders.filter(o=>o.status==="pending"||o.status==="confirmed"||o.status==="preparing"||o.status==="shipped");
   const cancelled=orders.filter(o=>o.status==="cancelled");
   const revenue=delivered.reduce((sum,o)=>sum+Number(o.total_amount||0),0);
@@ -1414,7 +1414,7 @@ async function loadReports(){
   const metrics=[["Encomendas recebidas",orders.length],["Entregues",delivered.length],["Por concluir",pending.length],["Canceladas",cancelled.length],["Vendas concluídas",money(revenue)],["Valor médio por venda",money(average)],["Entradas registadas",money(income)],["Saídas registadas",money(expenses)],["Saldo financeiro",money(balance)]];
   cards.innerHTML=metrics.map(([label,value])=>'<div class="card"><small>'+escapeHTML(label)+'</small><h2 style="font-size:22px">'+escapeHTML(value)+'</h2></div>').join("");
   financeArea.innerHTML='<p><strong>Movimentos registados:</strong> '+movements.length+'</p><p><strong>Entradas:</strong> '+money(income)+'</p><p><strong>Saídas:</strong> '+money(expenses)+'</p><p><strong>Saldo do período:</strong> '+money(balance)+'</p>';
-  const labels={pending:"Pendentes",confirmed:"Confirmadas",preparing:"Em preparação",shipped:"Enviadas",delivered:"Entregues",cancelled:"Canceladas"};
+  const labels={pending:"Pendentes",confirmed:"Confirmadas",preparing:"Em preparação",shipped:"Enviadas",delivered:"Entregues",completed:"Concluídas",cancelled:"Canceladas"};
   const counts=orders.reduce((acc,o)=>{const key=o.status||"unknown";acc[key]=(acc[key]||0)+1;return acc;},{});
   const statusRows=Object.keys(labels).filter(k=>counts[k]).map(k=>'<tr><td>'+labels[k]+'</td><td>'+counts[k]+'</td></tr>').join("");
   statusesArea.innerHTML=statusRows?'<table><thead><tr><th>Estado</th><th>Quantidade</th></tr></thead><tbody>'+statusRows+'</tbody></table>':'<p class="muted">Sem encomendas neste período.</p>';
@@ -1433,18 +1433,18 @@ function exportReportsCSV(){
  const rows=[["Secção","Data","Referência","Descrição","Estado/Tipo","Valor","Moeda"]];
  const moneyRows=[
   ["Resumo","", "", "Encomendas recebidas", "", reportOrdersCache.length,"unidades"],
-  ["Resumo","", "", "Encomendas entregues", "", reportOrdersCache.filter(o=>o.status==="delivered").length,"unidades"],
-  ["Resumo","", "", "Vendas concluídas", "", reportOrdersCache.filter(o=>o.status==="delivered").reduce((n,o)=>n+Number(o.total_amount||0),0),"Kz"],
+  ["Resumo","", "", "Encomendas entregues", "", reportOrdersCache.filter(o=>o.status==="delivered"||o.status==="completed").length,"unidades"],
+  ["Resumo","", "", "Vendas concluídas", "", reportOrdersCache.filter(o=>o.status==="delivered"||o.status==="completed").reduce((n,o)=>n+Number(o.total_amount||0),0),"Kz"],
   ["Resumo","", "", "Entradas financeiras", "", reportFinanceCache.filter(m=>m.record_type==="income").reduce((n,m)=>n+Number(m.amount||0),0),"Kz"],
   ["Resumo","", "", "Saídas financeiras", "", reportFinanceCache.filter(m=>m.record_type==="expense").reduce((n,m)=>n+Number(m.amount||0),0),"Kz"]
  ];
  rows.push(...moneyRows);
- const statusLabels={pending:"Pendente",confirmed:"Confirmada",preparing:"Em preparação",shipped:"Enviada",delivered:"Entregue",cancelled:"Cancelada"};
+ const statusLabels={pending:"Pendente",confirmed:"Confirmada",preparing:"Em preparação",shipped:"Enviada",delivered:"Entregue",completed:"Concluída",cancelled:"Cancelada"};
  reportOrdersCache.forEach(o=>rows.push(["Encomenda",o.created_at?new Date(o.created_at).toLocaleString("pt-PT"):"",String(o.id||""),"Encomenda",statusLabels[o.status]||o.status||"",Number(o.total_amount||0),o.currency||"Kz"]));
  reportFinanceCache.forEach(m=>rows.push(["Finanças",m.created_at?new Date(m.created_at).toLocaleString("pt-PT"):"","",m.description||"Movimento",m.record_type==="income"?"Entrada":m.record_type==="expense"?"Saída":m.record_type,Number(m.amount||0),"Kz"]));
  reportStockCache.forEach(p=>rows.push(["Stock","","",p.name||"Produto","Stock disponível",Number(p.stock||0),"unidades"]));
  const csv=rows.map(row=>row.map(value=>'"'+String(value??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");
- const blob=new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8;"});
+ const blob=new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8;"});
  const url=URL.createObjectURL(blob);
  const link=document.createElement("a");
  link.href=url;link.download="ALCAN-relatorio-"+start+"-a-"+end+".csv";

@@ -8,12 +8,17 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{font-family:Arial,sans-serif;color:#172033;background:#f3f6fb}*{box-sizing:border-box}body{margin:0}header{background:#102d52;color:#fff;padding:22px max(18px,calc((100% - 1100px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px}header strong{font-size:21px}header span{color:#bcd6f5}main{max-width:1100px;margin:28px auto;padding:0 16px}.intro{margin-bottom:22px}.intro h1{margin:0 0 8px;color:#123c75}.muted{color:#68758a}.layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:18px}.panel,.product{background:white;border-radius:14px;padding:18px;box-shadow:0 4px 16px #142b4b0c}.panel h2{margin:0 0 14px;font-size:19px}.products{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}.product h3{margin:8px 0}.product p{font-size:13px;color:#68758a;min-height:32px}.price{font-weight:bold;color:#1455a0}.product button,button{border:0;border-radius:8px;background:#1455a0;color:white;padding:11px 14px;cursor:pointer}.product button{width:100%;margin-top:10px}.product button:disabled{opacity:.4;cursor:not-allowed}label{display:block;font-size:13px;font-weight:bold;margin:12px 0 5px}input,select,textarea{width:100%;padding:12px;border:1px solid #d6deea;border-radius:8px;font:inherit;background:white}.cart-line{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #e8edf4;padding:10px 0;font-size:14px}.cart-line button{padding:4px 9px;background:#a33b3b}.total{display:flex;justify-content:space-between;font-size:18px;font-weight:bold;margin:16px 0}.submit{width:100%;background:#16834a;font-weight:bold}.notice{font-size:13px;margin-top:12px;overflow-wrap:anywhere}.empty{background:white;padding:24px;border-radius:12px;color:#68758a}.hidden{display:none}.store-select{max-width:480px;margin-bottom:15px}@media(max-width:760px){.layout{grid-template-columns:1fr}header{padding:18px}main{margin-top:20px}}
-.contact-link{display:inline-block;color:#fff;background:#16834a;text-decoration:none;padding:10px 14px;border-radius:8px;font-weight:bold;font-size:14px}.contact-link:hover{background:#116b3c}@media(max-width:520px){header{align-items:flex-start;flex-direction:column}.contact-link{width:100%;text-align:center}}\n</style>
+.service-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}.service-tabs button{background:#dce6f3;color:#173b68;font-weight:bold}.service-tabs button.active{background:#1455a0;color:#fff}.mandai-form{max-width:760px}.mandai-form .submit{margin-top:16px}.service-note{background:#eef5ff;border-left:4px solid #1455a0;padding:12px;border-radius:8px;font-size:13px;color:#34506f;margin:12px 0}..contact-link{display:inline-block;color:#fff;background:#16834a;text-decoration:none;padding:10px 14px;border-radius:8px;font-weight:bold;font-size:14px}.contact-link:hover{background:#116b3c}@media(max-width:520px){header{align-items:flex-start;flex-direction:column}.contact-link{width:100%;text-align:center}}\n</style>
 </head>
 <body>
 <header><strong>ALCAN <span>EXPRESS</span></strong><a class="contact-link" href="https://wa.me/244948057770" target="_blank" rel="noopener">Falar connosco: 948 057 770</a></header>
 <main>
 <section class="intro"><h1>Entregas e encomendas em Huambo</h1><p class="muted">Escolhe uma loja, adiciona produtos ao carrinho e indica onde devemos entregar. Para solicitar uma entrega ou esclarecer dúvidas, fala diretamente connosco pelo WhatsApp.</p></section>
+<div class="service-tabs" role="tablist" aria-label="Serviços da ALCAN">
+<button id="tabOrders" class="active" type="button" onclick="setServiceTab('orders')">Encomendas</button>
+<button id="tabMandai" type="button" onclick="setServiceTab('mandai')">MANDAÍ</button>
+</div>
+<section id="ordersService">
 <label for="storeSelect">Escolher loja</label><select id="storeSelect" class="store-select"><option value="">A carregar lojas...</option></select>
 <div class="layout">
 <section class="panel"><h2>Produtos disponíveis</h2><p id="catalogMessage" class="muted">A carregar catálogo...</p><div id="products" class="products"></div></section>
@@ -25,6 +30,26 @@
 <button id="submitOrder" class="submit" type="submit">Confirmar encomenda</button><p id="checkoutMessage" class="notice" aria-live="polite"></p>
 </form></aside>
 </div>
+</section>
+<section id="mandaiService" class="panel hidden mandai-form">
+<h2>MANDAÍ — Pedir recolha e entrega</h2>
+<p class="muted">Pede a um estafeta da ALCAN para recolher compras feitas em diferentes lojas, juntar várias encomendas ou transportar documentos até tua casa ou outro destino.</p>
+<div class="service-note">Depois de recebermos o pedido, a administração designa um estafeta e informa-te da comissão em Kz antes de avançar com o serviço.</div>
+<form id="mandaiForm">
+<label for="mandaiCustomerName">Nome completo</label><input id="mandaiCustomerName" required minlength="2" maxlength="100" autocomplete="name">
+<label for="mandaiCustomerPhone">Telefone</label><input id="mandaiCustomerPhone" required minlength="6" maxlength="30" autocomplete="tel" placeholder="+244 ...">
+<label for="mandaiType">O que precisas de recolher?</label>
+<select id="mandaiType" required><option value="products">Produtos / compras</option><option value="documents">Documentos</option><option value="mixed">Produtos e documentos</option></select>
+<label for="mandaiDetails">Descreve os produtos, encomendas ou documentos</label>
+<textarea id="mandaiDetails" required minlength="5" maxlength="1500" rows="4" placeholder="Ex.: recolher uma encomenda na loja A, outra na loja B e um documento..."></textarea>
+<label for="mandaiPickups">Onde devemos recolher? (indica todos os locais)</label>
+<textarea id="mandaiPickups" required minlength="3" maxlength="1500" rows="3" placeholder="Nome da loja, bairro, rua ou ponto de referência de cada recolha..."></textarea>
+<label for="mandaiDestination">Morada onde devemos entregar</label>
+<textarea id="mandaiDestination" required minlength="5" maxlength="300" rows="3" placeholder="Bairro, rua, casa e ponto de referência..."></textarea>
+<button id="mandaiSubmit" class="submit" type="submit">Enviar pedido MANDAÍ</button>
+<p id="mandaiMessage" class="notice" aria-live="polite"></p>
+</form>
+</section>
 </main>
 <script>
 "use strict";
@@ -83,6 +108,40 @@ $("checkoutForm").addEventListener("submit",async event=>{
  }catch(error){message.textContent="Não foi possível concluir a encomenda: "+error.message;}
  finally{button.disabled=false;button.textContent="Confirmar encomenda";}
 });
+
+function setServiceTab(tab){
+ const orders= $("ordersService"),mandai=$("mandaiService");
+ if(!orders||!mandai)return;
+ const showOrders=tab==="orders";
+ orders.classList.toggle("hidden",!showOrders);
+ mandai.classList.toggle("hidden",showOrders);
+ $("tabOrders").classList.toggle("active",showOrders);
+ $("tabMandai").classList.toggle("active",!showOrders);
+}
+$("mandaiForm").addEventListener("submit",async event=>{
+ event.preventDefault();
+ const button=$("mandaiSubmit"),message=$("mandaiMessage");
+ button.disabled=true;button.textContent="A enviar pedido...";
+ message.textContent="A registar o teu pedido...";
+ try{
+  const {data,error}=await db.rpc("create_mandai_request",{
+   p_customer_name:$("mandaiCustomerName").value.trim(),
+   p_customer_phone:$("mandaiCustomerPhone").value.trim(),
+   p_request_type:$("mandaiType").value,
+   p_request_details:$("mandaiDetails").value.trim(),
+   p_pickup_locations:$("mandaiPickups").value.trim(),
+   p_delivery_address:$("mandaiDestination").value.trim()
+  });
+  if(error)throw error;
+  $("mandaiForm").reset();
+  message.textContent="Pedido MANDAÍ recebido! Referência: "+String(data).slice(0,8).toUpperCase()+". A nossa equipa vai analisar o pedido e contactar-te para informar a comissão e o estafeta designado.";
+ }catch(error){
+  message.textContent="Não foi possível enviar o pedido: "+error.message;
+ }finally{
+  button.disabled=false;button.textContent="Enviar pedido MANDAÍ";
+ }
+});
+
 loadStores().catch(error=>{$("catalogMessage").textContent="Erro ao abrir a loja: "+error.message;});
 </script>
 </body>
